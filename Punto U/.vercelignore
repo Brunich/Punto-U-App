@@ -1,0 +1,7 @@
+android
+node_modules
+dist
+*.zip
+*.apk
+*.aab
+*.log
