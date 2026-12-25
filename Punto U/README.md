@@ -25,8 +25,8 @@ Para el acceso por correo, `npm run dev -- --port 5263 --strictPort`.
 Copia `.env.example` a `.env` con la URL y la clave pública del proyecto. Nunca la clave de servicio.
 
 1. En una instalación nueva, ejecuta `supabase-schema.sql` y luego `supabase-auth.sql`. Si el esquema ya existe, sólo el segundo, y antes una copia: cambia los permisos de las tablas.
-2. Activa Email con confirmación y pon `public.pu_before_signup` en Authentication > Hooks. Sólo entran correos `@uanl.edu.mx`; eso no comprueba que la inscripción siga vigente.
-3. Configura el [envío SMTP](https://supabase.com/docs/guides/auth/auth-smtp) y usa `email-code.html` como plantilla. Tiene que incluir `{{ .Token }}` para que llegue el código.
+2. Punto U 2 ya usa confirmación por correo, códigos de ocho dígitos y `public.pu_before_signup` para altas de `@uanl.edu.mx`. El dominio no acredita inscripción vigente. Las dos plantillas usan `email-code.html` con `{{ .Token }}`. Revisa los cambios en `supabase/config.toml` con `supabase config diff` antes de aplicarlos.
+3. Para enviar códigos a estudiantes fuera del equipo, configura [SMTP](https://supabase.com/docs/guides/auth/auth-smtp) en el panel. Mantén las credenciales fuera del repositorio.
 
 `scripts/test-auth.sql` es para una base local de pruebas.
 
@@ -42,6 +42,6 @@ Necesita `JAVA_HOME` y `ANDROID_HOME`. El APK que sale es de pruebas, sin firma 
 
 ## Falta
 
-Probar en un Android físico (teclado y gestos) y revisar el acceso con dos cuentas reales antes de abrirlo a más gente.
+El formulario publicado pasó las pruebas a 320, 390 y 1366 px. Falta verificar la entrega de códigos, el alta y el reingreso con dos cuentas reales y probar el teclado y los gestos en Android físico.
 
 Mapa: [OpenStreetMap](https://www.openstreetmap.org/copyright).

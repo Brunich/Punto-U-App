@@ -3,6 +3,10 @@ project_id = "wugsixqhygqvamgywymn"
 [auth]
 site_url = "https://punto-u-app.vercel.app/acceso/"
 
+[auth.email]
+otp_length = 8
+enable_confirmations = true
+
 [auth.hook.before_user_created]
 enabled = true
 uri = "pg-functions://postgres/public/pu_before_signup"

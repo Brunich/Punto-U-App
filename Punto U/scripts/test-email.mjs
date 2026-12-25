@@ -26,7 +26,11 @@ for (const [width,height] of [[390,844],[1366,768],[320,568]]){
  const input=page.getByRole("textbox");
  await input.waitFor();
  await input.fill("123 456");
- assert.equal(await input.inputValue(),"123456");
+ assert.equal(await page.getByText("Confirmar código").isDisabled(),true);
+ await input.fill("123456789");
+ assert.equal(await page.getByText("Confirmar código").isDisabled(),true);
+ await input.fill("0123 4567");
+ assert.equal(await input.inputValue(),"01234567");
  assert.equal(await page.getByText("Confirmar código").isEnabled(),true);
  assert.equal(await page.getByText(/Reenviar código/).isDisabled(),true);
  await page.reload();

@@ -113,7 +113,7 @@ export default function EmailEntry({onDone,brand}) {
   }
   async function submit(event) {
     event.preventDefault();
-    if(!client||busy)return;
+    if(!client||busy||(step==="code" && code.length!==8))return;
     if(step==="email")return send();
     setMessage(""); setBusy(true);
     try {
@@ -147,7 +147,7 @@ export default function EmailEntry({onDone,brand}) {
   }
   const copy={
     email:es?["Entra a Punto U","Te enviaremos un código al correo de la universidad. No necesitas contraseña.","Enviar código"]:["Sign in to Punto U","Get a code by university email. No password needed.","Send code"],
-    code:es?["Revisa tu correo","Escribe el código que enviamos a "+address,"Confirmar código"]:["Check your email","Enter the code sent to "+address,"Confirm code"],
+    code:es?["Revisa tu correo","Escribe los 8 dígitos que enviamos a "+address,"Confirmar código"]:["Check your email","Enter the 8-digit code sent to "+address,"Confirm code"],
     profile:es?["Crea tu perfil","Tu nombre, facultad y año serán visibles en Punto U. Tu correo es privado.","Guardar y entrar"]:["Create your profile","Your name, faculty and year are visible in Punto U. Your email stays private.","Save and enter"],
     retry:es?["Correo confirmado","Falta cargar tu perfil.","Reintentar"]:["Email confirmed","Your profile has not loaded yet.","Retry"]
   }[step];
@@ -161,7 +161,7 @@ export default function EmailEntry({onDone,brand}) {
           <input required disabled={busy} type="email" autoComplete="email" autoCapitalize="none" placeholder="nombre@uanl.edu.mx" value={email} onChange={e=>{setNow(Date.now());setEmail(e.target.value);setMessage("")}}/>
         </label>}
         {step==="code"&&<label>{es?"Código de acceso":"Sign-in code"}
-          <input required readOnly={busy} autoFocus inputMode="numeric" autoComplete="one-time-code" minLength={6} maxLength={24} pattern="[0-9]{6,10}" value={code} onChange={e=>{setCode(e.target.value.replace(/\D/g,"").slice(0,10));setMessage("")}}/>
+          <input required readOnly={busy} autoFocus inputMode="numeric" autoComplete="one-time-code" minLength={8} maxLength={24} pattern="[0-9]{8}" value={code} onChange={e=>{const digits=e.target.value.replace(/\D/g,"");setCode(digits.length>8?"":digits);setMessage(digits.length>8?(es?"Pega solo los 8 dígitos del código.":"Paste only the 8 digits of the code."):"")}}/>
         </label>}
         {step==="profile"&&<>
           <label>{es?"Nombre":"Name"}<input required maxLength={60} autoComplete="name" value={name} onChange={e=>setName(e.target.value)}/></label>
@@ -175,7 +175,7 @@ export default function EmailEntry({onDone,brand}) {
           </select></label>
         </>}
         {(!client||message)&&<p role="status">{message||unavailable}</p>}
-        <button className="enter" disabled={!client || busy || (step==="code"&&code.length<6) || (step==="email"&&cooldown>0) || (step==="profile"&&!name.trim())}>
+        <button className="enter" disabled={!client || busy || (step==="code"&&code.length!==8) || (step==="email"&&cooldown>0) || (step==="profile"&&!name.trim())}>
           {busy?(es?"Un momento…":"Please wait…"):copy[2]}{step==="email"&&cooldown>0?" ("+cooldown+" s)":""}
         </button>
         {step==="code"&&<button className="text-action" type="button" disabled={busy||cooldown>0} onClick={send}>{es?"Reenviar código":"Resend code"}{cooldown>0?" ("+cooldown+" s)":""}</button>}
