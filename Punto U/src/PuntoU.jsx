@@ -699,7 +699,7 @@ function QuestCard({ m, onClick }) {
     <div onClick={onClick} role="button" tabIndex={0} onKeyDown={e => {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); }
     }} className="tap" style={{
-      background: T.bg2, border: `1px solid ${T.ln}`, borderRadius: 16,
+      flexShrink: 0, background: T.bg2, border: `1px solid ${T.ln}`, borderRadius: 16,
       padding: "12px 13px", cursor: "pointer", position: "relative", overflow: "hidden",
       transition: "border-color .14s",
     }}
@@ -1497,7 +1497,6 @@ function Workspace({account,enter}) {
                         <Chip label={building} color={T.a1} />
                         <Chip label={`${uPointsForMission(m)} U Points`} color={T.gold} />
                         {m.salon && !m.es_linea && <Chip label={m.salon} color={T.tx2} />}
-                        {m.es_linea && <Chip label={t.online} color={rwGet(rw, "study").color} />}
                       </div>
                       {safeImageSrc(m.image_url) && (
                         <img src={safeImageSrc(m.image_url)} alt="" style={{

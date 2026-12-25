@@ -52,7 +52,9 @@ try{
  assert(m.es_linea&&m.building_id===null&&m.lat===null&&m.lng===null&&m.reward===12.5);
  console.log('OK publication',m.user_nombre);
  await nav(5);await click('Cambiar perfil');await click('Luis Martínez');await enter();
- await click('Lista');await click('Repaso remoto');await click('✓ Aceptar Misión');
+ await click('Lista');await click('Repaso remoto');
+ assert.equal(await p.locator('.view-detalle').getByText('En línea',{exact:true}).count(),1);
+ await click('✓ Aceptar Misión');
  await send(/Escribe un mensaje/,'Nos vemos a las cinco');
  await nav(0);await p.locator('.results-title button').click();await click('Repaso remoto');
  await p.locator('.confirmation').waitFor();
@@ -68,6 +70,7 @@ try{
  const search=p.getByRole('searchbox');
  const scope=p.getByRole('combobox',{name:'Mi participación'});
  assert.equal(await scope.inputValue(),'all');
+ assert(await p.locator('.feed-grid [role=button]').evaluateAll(cards=>cards.length>0 && cards.every(c=>c.scrollHeight<=c.clientHeight+1)));
  await scope.selectOption({label:'Aceptadas por mí'});
  await p.locator('.feed-grid').getByText('Guardar lugar en la fila').waitFor();
  assert.equal(await p.locator('.feed-grid [role=button]').count(),1);
