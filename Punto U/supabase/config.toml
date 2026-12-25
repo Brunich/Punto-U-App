@@ -1,0 +1,18 @@
+project_id = "wugsixqhygqvamgywymn"
+
+[auth]
+site_url = "https://punto-u-app.vercel.app/acceso/"
+
+[auth.hook.before_user_created]
+enabled = true
+uri = "pg-functions://postgres/public/pu_before_signup"
+
+[auth.email.template.confirmation]
+subject = "Tu código de Punto U"
+content_path = "./email-code.html"
+
+[auth.email.template.magic_link]
+subject = "Tu código de Punto U"
+content_path = "./email-code.html"
+
+

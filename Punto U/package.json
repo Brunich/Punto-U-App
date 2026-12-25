@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
+    "build:web": "vite build --mode demo && vite build --base=/acceso/ --outDir dist/acceso",
     "preview": "vite preview --host 127.0.0.1",
     "android:add": "cap add android",
     "android:sync": "npm run build && cap sync android",
@@ -16,7 +17,9 @@
   "dependencies": {
     "@capacitor/android": "^8.3.1",
     "@capacitor/core": "^8.3.1",
+    "@supabase/supabase-js": "^2.121.0",
     "@vitejs/plugin-react": "^5.1.2",
+    "leaflet": "^1.9.4",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
     "vite": "^7.3.2"

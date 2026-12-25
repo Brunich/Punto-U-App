@@ -1,38 +1,27 @@
+import L from "leaflet";
+import campusPlan from "./campus.svg";
+import "leaflet/dist/leaflet.css";
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useLanguage } from "./i18n/LanguageProvider.jsx";
 import { FACULTADES, YEAR_OPTIONS } from "./i18n/translations.js";
-import LanguageBar from "./components/LanguageBar.jsx";
+import {api,client,remote as canUseSupabase,subscribe} from "./service.js";
+import EmailEntry from "./EmailEntry.jsx";
 
-// ─────────────────────────────────────────────────────────────────
-//  SUPABASE CONFIG
-//  Para conectar Supabase:
-//  1. Copia .env.example como .env
-//  2. Coloca VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY
-//  3. Si no hay .env, la app usa datos locales de demo
-// ─────────────────────────────────────────────────────────────────
-const PROJECT_URL = import.meta.env.VITE_SUPABASE_URL || "";
-const ANON_KEY    = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
-const canUseSupabase = PROJECT_URL.startsWith("https://") && ANON_KEY.length > 20;
-const UPOINT_MXN_RATE = 1;
-const UPOINT_MIN_RATE = 10;
-
-const OPTIONAL_COLUMNS = {
-  usuarios: ["matricula", "matricula_hash", "matricula_last4", "photo_url", "u_points", "social_status", "last_seen_at"],
-  misiones: ["accepted_by", "accepted_by_nombre", "accepted_at", "completed_at", "canceled_at", "image_url", "u_points"],
-  comentarios: ["image_url"],
-  mensajes: ["image_url", "read_at"],
-  resenas: ["tipo"],
-};
+const COMPLETION_POINTS = 10;
 
 const DEMO_USERS = [
-  { id: "demo-ana", nombre: "Ana Garcia", matricula: "2087654", avatar: "AG", facultad: "FIME", anio: "3° Año", bio: "Estudiante de FIME en CU UANL.", rating: 4.8, total_reviews: 8, quests_posted: 3, quests_done: 4, u_points: 245, social_status: "Disponible para asesorias rapidas", created_at: new Date(Date.now() - 86400000 * 8).toISOString() },
-  { id: "demo-luis", nombre: "Luis Martinez", matricula: "2074321", avatar: "LM", facultad: "FCFM", anio: "2° Año", bio: "Me gusta apoyar con calculo y tareas rapidas.", rating: 4.6, total_reviews: 5, quests_posted: 2, quests_done: 7, u_points: 310, social_status: "Ayudo con mate y programacion", created_at: new Date(Date.now() - 86400000 * 5).toISOString() },
+  { id: "demo-ana", nombre: "Ana García", avatar: "AG", facultad: "FIME", anio: "3° Año", bio: "Estudiante de FIME en CU UANL.", rating: 0, total_reviews: 0, quests_posted: 1, quests_done: 0, u_points: 0, social_status: "Disponible para asesorías rápidas", created_at: new Date(Date.now() - 86400000 * 8).toISOString() },
+  { id: "demo-luis", nombre: "Luis Martínez", avatar: "LM", facultad: "FCFM", anio: "2° Año", bio: "Me gusta apoyar con cálculo y tareas rápidas.", rating: 0, total_reviews: 0, quests_posted: 2, quests_done: 0, u_points: 0, social_status: "Ayudo con mate y programación", created_at: new Date(Date.now() - 86400000 * 5).toISOString() },
 ];
 
+const demoPlace = id => {
+  const {lat,lng} = FACULTADES.find(f=>f.id===id);
+  return {building_id:id,lat,lng};
+};
 const DEMO_MISIONES = [
-  { id: "demo-m1", titulo: "Ayuda con calculo integral", descripcion: "Necesito repasar ejercicios para una tarea. Puede ser en biblioteca o en linea.", reward: 80, reward_type: "money", edificio: "Bib. Alfonsina", salon: "2do piso", es_linea: false, building_id: "biblioteca", lat: 25.7244, lng: -100.3133, user_id: "demo-luis", user_nombre: "Luis Martinez", user_avatar: "LM", user_rating: 4.6, estado: "abierta", tags: ["Estudio"], created_at: new Date(Date.now() - 1000 * 60 * 35).toISOString() },
-  { id: "demo-m2", titulo: "Pasar apuntes de programacion", descripcion: "Busco apuntes claros de estructuras de datos para completar mi libreta.", reward: 1, reward_type: "study", edificio: "FIME", salon: "Lab 4", es_linea: false, building_id: "fime", lat: 25.7281, lng: -100.3108, user_id: "demo-ana", user_nombre: "Ana Garcia", user_avatar: "AG", user_rating: 4.8, estado: "abierta", tags: ["FIME"], created_at: new Date(Date.now() - 1000 * 60 * 90).toISOString() },
-  { id: "demo-m3", titulo: "Guardar lugar para tramite", descripcion: "Ocupo apoyo para guardar turno mientras llego a rectoria.", reward: 2, reward_type: "time", edificio: "Rectoria", salon: "", es_linea: false, building_id: "rectoria", lat: 25.7255, lng: -100.3128, user_id: "demo-luis", user_nombre: "Luis Martinez", user_avatar: "LM", user_rating: 4.6, estado: "en_curso", accepted_by: "demo-ana", accepted_by_nombre: "Ana Garcia", tags: ["Rapida"], created_at: new Date(Date.now() - 1000 * 60 * 12).toISOString() },
+  { id: "demo-m1", titulo: "Ayuda con cálculo integral", descripcion: "Necesito repasar ejercicios para una tarea. Puede ser en biblioteca o en línea.", reward: 80, reward_type: "money", edificio: "Bib. Alfonsina", salon: "2do piso", es_linea: false, ...demoPlace("biblioteca"), user_id: "demo-luis", user_nombre: "Luis Martínez", user_avatar: "LM", user_rating: 0, estado: "abierta", tags: ["Estudio"], created_at: new Date(Date.now() - 1000 * 60 * 35).toISOString() },
+  { id: "demo-m2", titulo: "Apuntes de programación", descripcion: "Busco apuntes claros de estructuras de datos para completar mi libreta.", reward: 1, reward_type: "study", edificio: "FIME", salon: "Lab 4", es_linea: false, ...demoPlace("fime"), user_id: "demo-ana", user_nombre: "Ana García", user_avatar: "AG", user_rating: 0, estado: "abierta", tags: ["FIME"], created_at: new Date(Date.now() - 1000 * 60 * 90).toISOString() },
+  { id: "demo-m3", titulo: "Guardar lugar en la fila", descripcion: "Ocupo apoyo para guardar turno mientras llego a rectoría.", reward: 2, reward_type: "time", edificio: "Rectoría", salon: "", es_linea: false, ...demoPlace("rectoria"), user_id: "demo-luis", user_nombre: "Luis Martínez", user_avatar: "LM", user_rating: 0, estado: "en_curso", accepted_by: "demo-ana", accepted_by_nombre: "Ana García", tags: ["Rápida"], created_at: new Date(Date.now() - 1000 * 60 * 12).toISOString() },
 ];
 
 const seedFor = table => ({
@@ -43,7 +32,7 @@ const seedFor = table => ({
   resenas: [],
 }[table] || []);
 
-const readLocal = table => {
+const storedRows = table => {
   try {
     const key = `pu_${table}`;
     const raw = localStorage.getItem(key);
@@ -56,23 +45,37 @@ const readLocal = table => {
   }
 };
 
+// Existing demos may contain counters from sample data. Use actual completed work and reviews.
+function readLocal(table) {
+  const rows=storedRows(table);
+  if (table!=="usuarios") return rows;
+  const jobs=storedRows("misiones");
+  const reviews=storedRows("resenas");
+  return rows.map(user=>{
+    const completed=jobs.filter(m=>m.estado==="completada" && m.accepted_by===user.id);
+    const received=reviews.filter(r=>r.para_user_id===user.id && r.mision_id);
+    return {...user,quests_posted:jobs.filter(m=>m.user_id===user.id).length,
+      quests_done:completed.length,u_points:completed.reduce((sum,m)=>sum+uPointsForMission(m),0),
+      total_reviews:received.length,rating:received.length?+(received.reduce((sum,r)=>sum+r.estrellas,0)/received.length).toFixed(1):0};
+  });
+}
+
 const writeLocal = (table, rows) => {
   localStorage.setItem(`pu_${table}`, JSON.stringify(rows));
   return rows;
 };
 
 const newId = table => `${table}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-const eqValue = (q, field) => q.match(new RegExp(`${field}=eq\\.([^&,)]+)`))?.[1];
-
 function localGet(table, q = "") {
   let rows = [...readLocal(table)];
-  const idIn = q.match(/id=in\.\(([^)]+)\)/)?.[1];
+  const params = new URLSearchParams(q);
+  const idIn = params.get("id")?.match(/^in\.\(([^)]+)\)/)?.[1];
   if (idIn) {
     const ids = idIn.split(",").map(v => v.trim());
     rows = rows.filter(r => ids.includes(String(r.id)));
   }
-  ["id", "estado", "mision_id", "para_user_id", "de_user_id", "user_id", "accepted_by", "matricula", "matricula_hash"].forEach(field => {
-    const value = eqValue(q, field);
+  ["id", "estado", "mision_id", "para_user_id", "de_user_id", "user_id", "accepted_by"].forEach(field => {
+    const value = params.get(field)?.match(/^eq\.(.+)$/)?.[1];
     if (value) rows = rows.filter(r => String(r[field]) === value);
   });
   if (table === "mensajes" && q.includes("or=(")) {
@@ -110,124 +113,14 @@ function localPatch(table, id, data) {
   return patched ? [patched] : [];
 }
 
-async function sbFetch(path, opts = {}) {
-  if (!canUseSupabase) throw new Error("SIN_CONFIG");
-  const url = `${PROJECT_URL}/rest/v1/${path}`;
-  const { prefer = "return=representation", extraHeaders = {}, ...rest } = opts;
-  let res;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7000);
-  try {
-    res = await fetch(url, {
-      ...rest,
-      signal: rest.signal || controller.signal,
-      headers: {
-        apikey: ANON_KEY,
-        Authorization: `Bearer ${ANON_KEY}`,
-        "Content-Type": "application/json",
-        Prefer: prefer,
-        ...extraHeaders,
-      },
-    });
-  } catch (e) {
-    clearTimeout(timer);
-    throw new Error("SIN_CONEXION");
-  }
-  clearTimeout(timer);
-  const text = await res.text();
-  if (!res.ok) {
-    let msg = `HTTP ${res.status}`;
-    try { const j = JSON.parse(text); msg = j.message || j.hint || j.error || text || msg; } catch (_) {}
-    throw new Error(msg);
-  }
-  if (!text) return null;
-  try { return JSON.parse(text); } catch (_) { return null; }
-}
-
-const stripKeys = (obj, keys) =>
-  Object.fromEntries(Object.entries(obj).filter(([k]) => !keys.includes(k)));
-const schemaError = e => /column|schema cache|Could not find|does not exist|matricula|accepted_|completed_at|canceled_at|image_url|photo_url|u_points|social_status/i.test(e?.message || "");
-const connectionError = e => e?.message === "SIN_CONEXION" || /Failed to fetch|NetworkError|No such host|aborted/i.test(e?.message || "");
-const stripOptional = (table, data) => stripKeys(data, OPTIONAL_COLUMNS[table] || []);
-const hasOptional = (table, data) => (OPTIONAL_COLUMNS[table] || []).some(k => Object.prototype.hasOwnProperty.call(data, k));
-
-const db = {
-  get: async (t, q = "") => {
-    try { return await sbFetch(`${t}?${q}&order=created_at.desc`); }
-    catch (e) {
-      console.warn(`consulta fallida (${t}):`, e.message);
-      if (!canUseSupabase || connectionError(e)) return localGet(t, q);
-      return [];
-    }
-  },
-  insert: async (t, d) => {
-    try { return await sbFetch(t, { method: "POST", body: JSON.stringify(d) }); }
-    catch (e) {
-      if (schemaError(e) && hasOptional(t, d)) {
-        try {
-          return await sbFetch(t, { method: "POST", body: JSON.stringify(stripOptional(t, d)) });
-        } catch (retryError) {
-          console.warn(`guardado local (${t}):`, retryError.message);
-          return localInsert(t, d);
-        }
-      }
-      console.warn(`guardado local (${t}):`, e.message);
-      return localInsert(t, d);
-    }
-  },
-  patch: async (t, id, d) => {
-    try { return await sbFetch(`${t}?id=eq.${id}`, { method: "PATCH", prefer: "return=representation", body: JSON.stringify(d) }); }
-    catch (e) {
-      if (schemaError(e) && hasOptional(t, d)) {
-        try {
-          return await sbFetch(`${t}?id=eq.${id}`, {
-            method: "PATCH",
-            prefer: "return=representation",
-            body: JSON.stringify(stripOptional(t, d))
-          });
-        } catch (retryError) {
-          console.warn(`actualizacion local (${t}):`, retryError.message);
-          return localPatch(t, id, d);
-        }
-      }
-      console.warn(`actualizacion local (${t}):`, e.message);
-      return localPatch(t, id, d);
-    }
-  },
-};
-
-// ── Realtime WebSocket ────────────────────────────────────────────
-function subscribe(table, cb) {
-  if (!canUseSupabase) return () => {};
-  const wsBase = PROJECT_URL.replace("https://", "wss://");
-  let ws, ping, stopped = false;
-  const connect = () => {
-    if (stopped) return;
-    try {
-      ws = new WebSocket(`${wsBase}/realtime/v1/websocket?apikey=${ANON_KEY}&vsn=1.0.0`);
-      ws.onopen = () => {
-        ws.send(JSON.stringify({
-          topic: `realtime:public:${table}`, event: "phx_join",
-          payload: { config: { postgres_changes: [{ event: "*", schema: "public", table }] } },
-          ref: "1",
-        }));
-        ping = setInterval(() => ws.readyState === 1 &&
-          ws.send(JSON.stringify({ topic: "phoenix", event: "heartbeat", payload: {}, ref: null })), 25000);
-      };
-      ws.onmessage = e => {
-        try { const m = JSON.parse(e.data); if (m.payload?.data) cb(); } catch {}
-      };
-      ws.onclose = () => { clearInterval(ping); if (!stopped) setTimeout(connect, 4000); };
-    } catch {}
-  };
-  connect();
-  return () => { stopped = true; clearInterval(ping); ws?.close(); };
-}
+const searchText = value => String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().trim();
+const db = canUseSupabase ? api : {get:async(...args)=>localGet(...args),
+  insert:async(...args)=>localInsert(...args),patch:async(...args)=>localPatch(...args)};
 
 const rwFallback = {
-  money: { icon: "💰", color: "#34D399", glow: "rgba(52,211,153,.25)", label: v => `$${v} MXN` },
-  time:  { icon: "⏱", color: "#FBBF24", glow: "rgba(251,191,36,.25)",  label: v => `${v} hrs` },
-  study: { icon: "📚", color: "#A78BFA", glow: "rgba(167,139,250,.25)", label: v => `${v}h` },
+  money: { icon: "💰", color: "#006751", glow: "rgba(0,103,81,.09)", label: v => `$${v} MXN` },
+  time:  { icon: "⏱", color: "#9D481C", glow: "rgba(157,72,28,.09)",  label: v => `${v} hrs` },
+  study: { icon: "📚", color: "#545092", glow: "rgba(84,80,146,.09)", label: v => `${v}h` },
 };
 const rwGet = (rwMap, t) => rwMap[t] || rwFallback[t] || rwFallback.money;
 
@@ -235,41 +128,21 @@ const rwGet = (rwMap, t) => rwMap[t] || rwFallback[t] || rwFallback.money;
 //  UTILS
 // ─────────────────────────────────────────────────────────────────
 const inits = (n = "") => n.trim().split(/\s+/).map(w => w[0]).join("").toUpperCase().slice(0, 2) || "?";
-const pal   = (n = "") => `hsl(${n.split("").reduce((a, c) => a + c.charCodeAt(0), 0) % 360},45%,45%)`;
-const cleanMatricula = v => (v || "").replace(/\D/g, "").slice(0, 8);
-const validMatricula = v => /^\d{7,8}$/.test(v);
-const hashMatricula = async mat => {
-  try {
-    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`punto-u:${mat}`));
-    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
-  } catch {
-    return `local-${mat}`;
-  }
-};
-const maskMatricula = (v, noLabel = "Sin matrícula") => {
-  const m = cleanMatricula(v);
-  return m ? `****${m.slice(-4)}` : noLabel;
-};
+const pal = (n="") => ["#19564c","#86401f","#565180","#495937"][n.length%4];
 const cleanText = (v = "", max = 500) =>
   String(v).replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 const cleanMultiline = (v = "", max = 900) =>
   String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ").trim().slice(0, max);
-const cleanReward = value => {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return 0;
-  return Math.min(5000, Math.max(1, Math.round(n * 100) / 100));
+const cleanReward = (value,type) => {
+  const n=Number(value);
+  if (type==="money") return n>=1 && n<=5000 && n===Number(n.toFixed(2)) ? n : 0;
+  return n>=0.25 && n<=8 && Number.isInteger(n*4) ? n : 0;
 };
 const safeImageSrc = src => {
   if (!src || typeof src !== "string") return "";
   if (/^data:image\/(png|jpe?g|webp);base64,/i.test(src)) return src;
   if (/^https:\/\/[^\s"'<>]+$/i.test(src)) return src;
   return "";
-};
-const localUserValue = (id, key) => {
-  try { return id ? localStorage.getItem(`pu_${key}_${id}`) : null; } catch { return null; }
-};
-const setLocalUserValue = (id, key, value) => {
-  try { if (id) localStorage.setItem(`pu_${key}_${id}`, String(value)); } catch {}
 };
 const fileToImageDataUrl = (file, maxSide = 900, quality = 0.78) => new Promise((resolve, reject) => {
   if (!file) return resolve("");
@@ -295,46 +168,39 @@ const fileToImageDataUrl = (file, maxSide = 900, quality = 0.78) => new Promise(
 });
 const normalizeUser = u => u ? ({
   ...u,
-  u_points: Number.isFinite(Number(u.u_points)) ? Number(u.u_points) : Number(localUserValue(u.id, "u_points") || 50),
+  u_points: Number.isFinite(Number(u.u_points)) ? Number(u.u_points) : 0,
   photo_url: safeImageSrc(u.photo_url),
   social_status: cleanText(u.social_status || "", 90),
 }) : u;
-const uPointsForMission = m => {
-  const reward = cleanReward(m?.reward || 0);
-  if (m?.reward_type === "time" || m?.reward_type === "study") return Math.round(reward * 60 / UPOINT_MIN_RATE);
-  return Math.round(reward / UPOINT_MXN_RATE);
-};
-const uPointEquiv = points => {
-  const p = Math.max(0, Math.round(Number(points) || 0));
-  return { points: p, mxn: p * UPOINT_MXN_RATE, min: p * UPOINT_MIN_RATE };
-};
+const uPointsForMission = m => m?.estado==="completada" ? m.u_points ?? COMPLETION_POINTS : COMPLETION_POINTS;
+const uPointEquiv = points => ({points:Math.max(0,Number(points)||0)});
 
 // ─────────────────────────────────────────────────────────────────
 //  DESIGN TOKENS  — estética "editorial universitario nocturno"
 // ─────────────────────────────────────────────────────────────────
 const T = {
   // backgrounds
-  bg0:   "#060810",   // deepest
-  bg1:   "#0B0F1A",   // page bg
-  bg2:   "#101622",   // card bg
-  bg3:   "#151C2E",   // raised card
+  bg0:   "#F5F3EA",   // deepest
+  bg1:   "#F6F5EF",   // page bg
+  bg2:   "#FFFFFB",   // card bg
+  bg3:   "#EDEFE6",   // raised card
   // borders
-  ln:    "#1C2640",
-  ln2:   "#243050",
+  ln:    "#D8DED2",
+  ln2:   "#C4CDC1",
   // text
-  tx1:   "#EEF2FF",
-  tx2:   "#8899BB",
-  tx3:   "#4A5C7A",
+  tx1:   "#162F2B",
+  tx2:   "#374F49",
+  tx3:   "#52675D",
   // accent
-  a1:    "#4F8EF7",
-  a2:    "#2563EB",
-  aG:    "rgba(79,142,247,.18)",
+  a1:    "#00654F",
+  a2:    "#005C49",
+  aG:    "rgba(0,67,53,.09)",
   // status
-  ok:    "#34D399",
-  warn:  "#FBBF24",
-  err:   "#F87171",
+  ok:    "#006751",
+  warn:  "#9D481C",
+  err:   "#A53024",
   // special
-  gold:  "#FBBF24",
+  gold:  "#9D481C",
 };
 
 
@@ -344,7 +210,7 @@ const T = {
 const Av = ({ name = "?", size = 40, color, sx = {}, src = "", onClick }) => (
   <div onClick={onClick} style={{
     width: size, height: size, borderRadius: "50%", flexShrink: 0,
-    background: `linear-gradient(135deg, ${color || pal(name)}, ${color || pal(name)}88)`,
+    background: color || pal(name),
     display: "flex", alignItems: "center", justifyContent: "center",
     fontSize: Math.max(9, size * 0.33), fontWeight: 800, color: "#fff",
     letterSpacing: -0.3, border: `1.5px solid rgba(255,255,255,.08)`, ...sx,
@@ -359,9 +225,9 @@ const Av = ({ name = "?", size = 40, color, sx = {}, src = "", onClick }) => (
 const StarsRow = ({ v = 0, size = 12, editable = false, onChange }) => (
   <span style={{ display: "inline-flex", gap: 1 }}>
     {[1,2,3,4,5].map(s => (
-      <span key={s} onClick={() => editable && onChange?.(s)}
-        style={{ fontSize: size, cursor: editable ? "pointer" : "default",
-          color: s <= Math.round(v) ? T.gold : T.ln2, transition: "color .12s" }}>★</span>
+      editable ? <button key={s} aria-label={s+" / 5"} aria-pressed={v===s} className="rate-star"
+        style={{color:s<=v?T.gold:T.tx3}} onClick={()=>onChange(s)}>{s<=v?"★":"☆"}</button>
+      :<span key={s} style={{fontSize:size,color:s<=Math.round(v)?T.gold:T.ln2}}>★</span>
     ))}
   </span>
 );
@@ -369,46 +235,30 @@ const StarsRow = ({ v = 0, size = 12, editable = false, onChange }) => (
 const Chip = ({ label, icon, color = T.a1 }) => (
   <span style={{ display: "inline-flex", alignItems: "center", gap: 4,
     background: `${color}18`, border: `1px solid ${color}35`,
-    borderRadius: 99, padding: "3px 10px", fontSize: 10.5, fontWeight: 600, color }}>
+    borderRadius: 99, padding: "3px 10px", fontSize: 12, fontWeight: 600, color }}>
     {icon && <span>{icon}</span>}{label}
   </span>
 );
 
 const Toggle = ({ on, onClick, label }) => (
-  <div onClick={onClick} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", padding: "2px 0" }}>
+  <button type="button" role="switch" aria-checked={on} onClick={onClick} style={{ background:"none",border:0,width:"100%", minHeight:36, display: "flex", alignItems: "center", justifyContent: "space-between", cursor: "pointer", padding: "2px 0" }}>
     <span style={{ fontSize: 13, color: T.tx1 }}>{label}</span>
     <div style={{ width: 42, height: 23, borderRadius: 12,
       background: on ? T.a1 : T.ln, position: "relative", transition: "background .2s", flexShrink: 0 }}>
       <div style={{ position: "absolute", top: 3, left: on ? 22 : 3,
         width: 17, height: 17, borderRadius: "50%", background: "#fff", transition: "left .2s" }} />
     </div>
-  </div>
+  </button>
 );
-
-function FacPill({ id, label, active, cnt, onClick }) {
-  return (
-    <button onClick={onClick} style={{
-      flexShrink: 0, background: active ? `${T.a1}18` : T.bg3,
-      border: `1px solid ${active ? T.a1 : T.ln}`,
-      borderRadius: 8, padding: "4px 9px", cursor: "pointer",
-      fontFamily: "inherit", transition: "all .14s",
-      display: "flex", alignItems: "center", gap: 5,
-    }}>
-      <span style={{ fontSize: 10.5, fontWeight: 700, color: active ? T.a1 : T.tx2 }}>{label}</span>
-      {cnt > 0 && <span style={{ fontSize: 9, background: T.a1, color: "#fff",
-        borderRadius: 99, padding: "1px 5px", fontWeight: 800 }}>{cnt}</span>}
-    </button>
-  );
-}
 
 const Field = ({ label, req, hint, ...props }) => (
   <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-    {label && <label style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.8,
+    {label && <label style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.8,
       color: req ? T.a1 : T.tx3, textTransform: "uppercase" }}>{label}{req && " *"}</label>}
-    {hint && <div style={{ fontSize: 10, color: T.tx3, marginTop: -2 }}>{hint}</div>}
-    <input {...props} style={{
+    {hint && <div style={{ fontSize: 11.5, color: T.tx3, marginTop: -2 }}>{hint}</div>}
+    <input aria-label={label} {...props} style={{
       background: T.bg0, border: `1px solid ${T.ln}`, borderRadius: 10,
-      padding: "10px 13px", color: T.tx1, fontSize: 13, width: "100%",
+      padding: "10px 13px", color: T.tx1, fontSize: 15, width: "100%",
       fontFamily: "inherit", outline: "none", transition: "border-color .15s", ...props.style,
     }} onFocus={e => e.target.style.borderColor = T.a1}
        onBlur={e => e.target.style.borderColor = T.ln} />
@@ -417,10 +267,10 @@ const Field = ({ label, req, hint, ...props }) => (
 
 const TArea = ({ label, ...props }) => (
   <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-    {label && <label style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.8, color: T.tx3, textTransform: "uppercase" }}>{label}</label>}
-    <textarea {...props} style={{
+    {label && <label style={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.8, color: T.tx3, textTransform: "uppercase" }}>{label}</label>}
+    <textarea aria-label={label} {...props} style={{
       background: T.bg0, border: `1px solid ${T.ln}`, borderRadius: 10,
-      padding: "10px 13px", color: T.tx1, fontSize: 13, width: "100%",
+      padding: "10px 13px", color: T.tx1, fontSize: 15, width: "100%",
       fontFamily: "inherit", outline: "none", resize: "none", transition: "border-color .15s", ...props.style,
     }} onFocus={e => e.target.style.borderColor = T.a1}
        onBlur={e => e.target.style.borderColor = T.ln} />
@@ -428,6 +278,7 @@ const TArea = ({ label, ...props }) => (
 );
 
 const ImagePick = ({ label, value, onChange, round = false }) => {
+  const {lang} = useLanguage();
   const [err, setErr] = useState("");
   const pick = async e => {
     const file = e.target.files?.[0];
@@ -442,7 +293,7 @@ const ImagePick = ({ label, value, onChange, round = false }) => {
   };
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      {label && <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: .8,
+      {label && <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: .8,
         color: T.tx3, textTransform: "uppercase" }}>{label}</div>}
       <div style={{ display: "flex", gap: 9, alignItems: "center" }}>
         <label className="tap" style={{
@@ -453,18 +304,18 @@ const ImagePick = ({ label, value, onChange, round = false }) => {
         }}>
           {safeImageSrc(value)
             ? <img src={safeImageSrc(value)} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-            : "📷"}
+            : <Icon name="photo"/>}
           <input type="file" accept="image/png,image/jpeg,image/webp" onChange={pick} style={{ display: "none" }} />
         </label>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 11, color: T.tx2, lineHeight: 1.45 }}>
-            Toca para elegir una imagen. Se guarda comprimida para que cargue rapido.
+            {lang === "es" ? "Toca para añadir una foto." : "Tap to add a photo."}
           </div>
           {value && <button onClick={() => onChange("")} style={{
             marginTop: 5, background: "transparent", border: "none", color: T.err,
-            fontSize: 10.5, textDecoration: "underline", padding: 0,
+            fontSize: 12, textDecoration: "underline", padding: 0,
           }}>Quitar imagen</button>}
-          {err && <div style={{ fontSize: 10, color: T.err, marginTop: 4 }}>{err}</div>}
+          {err && <div style={{ fontSize: 11.5, color: T.err, marginTop: 4 }}>{err}</div>}
         </div>
       </div>
     </div>
@@ -472,9 +323,9 @@ const ImagePick = ({ label, value, onChange, round = false }) => {
 };
 
 const Btn = ({ children, onClick, disabled, v = "fill", sz = "md", sx = {} }) => {
-  const sizes = { sm: "7px 13px", md: "11px 18px", lg: "13px 22px" };
+  const sizes = { sm: "11px 15px", md: "11px 18px", lg: "13px 22px" };
   const vars = {
-    fill:    { background: disabled ? T.ln : `linear-gradient(135deg,${T.a1},${T.a2})`, color: disabled ? T.tx3 : "#fff", boxShadow: disabled ? "none" : `0 4px 20px ${T.aG}`, border: "none" },
+    fill:    { background: disabled ? T.ln : T.a1, color: disabled ? T.tx3 : "#fff", boxShadow:"none", border: "none" },
     ghost:   { background: "transparent", color: T.tx2, border: `1px solid ${T.ln}` },
     success: { background: `${T.ok}18`, color: T.ok, border: `1px solid ${T.ok}35` },
     danger:  { background: `${T.err}18`, color: T.err, border: `1px solid ${T.err}35` },
@@ -512,12 +363,12 @@ function ConnError({ onRetry }) {
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center",
       justifyContent: "center", padding: "30px 24px", gap: 14, textAlign: "center" }}>
-      <div style={{ fontSize: 44 }}>📡</div>
-      <div style={{ fontFamily: "'Playfair Display', serif", fontSize: 20, color: T.tx1 }}>{t.noConnection}</div>
+      <div style={{ fontSize: 44 }}><Icon name="focus"/></div>
+      <div style={{ fontFamily: "'Georgia', serif", fontSize: 20, color: T.tx1 }}>{t.noConnection}</div>
       <div style={{ fontSize: 12, color: T.tx2, lineHeight: 1.7, maxWidth: 280 }}>
         {t.noConnectionDb}<br/>{t.noConnectionHint}
       </div>
-      <Btn onClick={onRetry} sx={{ marginTop: 6 }}>🔄 {t.retry}</Btn>
+      <Btn onClick={onRetry} sx={{ marginTop: 6 }}>{t.retry}</Btn>
     </div>
   );
 }
@@ -525,289 +376,329 @@ function ConnError({ onRetry }) {
 // ─────────────────────────────────────────────────────────────────
 //  MAPA LEAFLET
 // ─────────────────────────────────────────────────────────────────
-function LeafletMap({ misiones, onBuilding, onQuest }) {
-  const { t, facultyLabel, rw, lang, localizeMission } = useLanguage();
+const paths = {
+  layers:"M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
+  edit:"M4 16L17 3l4 4-13 13-5 1zM14 6l4 4",
+  check:"M4 12l5 5L20 6",
+  calendar:"M4 5h16v16H4zM8 3v5M16 3v5M4 11h16",
+  next: "M9 5l7 7-7 7",
+  feed: "M8 5h13M8 12h13M8 19h13M3 5h.2M3 12h.2M3 19h.2",
+  mapa: "M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16",
+  social: "M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12.5 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M16 4a4 4 0 0 1 0 7M18 14q4 1 4 6",
+  nueva: "M5 12h14M12 5v14",
+  chat: "M5 4h14q2 0 2 2v10q0 2-2 2H9l-6 4V6q0-2 2-2M7 9h10M7 13h6",
+  perfil: "M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 0 1 16 0",
+  money: "M2 5h20v14H2zM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0M5 12h.2M19 12h.2",
+  time: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2",
+  study: "M2 4q5-2 10 1 5-3 10-1v15q-5-2-10 1-5-3-10-1zM12 5v15",
+  photo: "M3 6h4l2-3h6l2 3h4v14H3zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+  focus: "M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 1v5M12 18v5M1 12h5M18 12h5M12 12h.1",
+};
+function Icon({name, size=21}) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]}/></svg>;
+}
+
+// Map labels stay at reading size regardless of zoom. Reserve space for controls and pins first.
+function drawLabels(map, layer, facultyLabel, groups) {
+  const {x:w,y:h}=map.getSize();
+  const occupied=[[0,0,130,58],[w-62,0,w,62],[w-65,h-122,w,h],[w-125,h-24,w,h]];
+  const origin=map.getContainer().getBoundingClientRect();
+  for (const node of map.getContainer().querySelectorAll(".pu-marker,.pin-name")) {
+    const box=node.getBoundingClientRect();
+    occupied.push([box.left-origin.left,box.top-origin.top,box.right-origin.left,box.bottom-origin.top]);
+  }
+  for (const f of FACULTADES) {
+    if (!campusBounds.contains([f.lat,f.lng]) || groups.some(g=>g.id===f.id)) continue;
+    const label=facultyLabel(f.id);
+    const {x,y}=map.latLngToContainerPoint(f);
+    const half=label.length*3.7+7;
+    if (x<half || x+half>w || y<14 || y+14>h ||
+        occupied.some(([l,t,r,b])=>x+half>l && x-half<r && y+13>t && y-13<b)) continue;
+    const text=document.createElement("span");
+    text.textContent=label;
+    const icon=L.divIcon({className:"place-name",html:text,iconSize:[2*half,22],iconAnchor:[half,11]});
+    L.marker(f,{icon,keyboard:false,interactive:false,zIndexOffset:-1000}).addTo(layer);
+    occupied.push([x-half,y-12,x+half,y+12]);
+  }
+}
+
+const campusBounds = L.latLngBounds([[25.7195,-100.319],[25.7315,-100.3035]]);
+const campus = [25.7261, -100.3121];
+
+function frameCampus(map, groups) {
+  if (!groups.length) return map.setView(campus, 16);
+  const bounds = L.latLngBounds(groups.map(g => [g.lat, g.lng]));
+  map.fitBounds(bounds, {paddingTopLeft:[42,Math.min(75,map.getSize().y/3)], paddingBottomRight:[Math.min(88,map.getSize().x/3),42], maxZoom: map.getSize().x>710 && map.getSize().y>460 ? 18 : 17, animate:false});
+}
+
+// Group overlapping touch targets at the current zoom, independently of pan.
+function markerGroups(map, buildings) {
+  const clusters = [];
+  for (const building of buildings) {
+    const point = map.project([building.lat, building.lng]);
+    const near = clusters.find(c => Math.abs(c.point.x-point.x)<52 && Math.abs(c.point.y-point.y)<54);
+    if (near) near.members.push(building);
+    else clusters.push({point, members:[building]});
+  }
+  return clusters;
+}
+
+function LeafletMap({ groups, current, select }) {
+  const {t, facultyLabel, rw, lang} = useLanguage();
   const divRef = useRef(null);
   const mapRef = useRef(null);
-  const mksRef = useRef({});
-  const [ready, setReady] = useState(!!window.L);
+  const [tileError, setTileError] = useState(false);
+  const tiles = useRef(null);
 
+  const [streets,setStreets] = useState(false);
+  const outside = groups.some(g=>!campusBounds.contains([g.lat,g.lng]));
+  const useStreets = streets || outside;
   useEffect(() => {
-    if (window.L) { setReady(true); return; }
-    if (!document.getElementById("lf-css")) {
-      const l = document.createElement("link");
-      l.id = "lf-css"; l.rel = "stylesheet";
-      l.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-      document.head.appendChild(l);
-    }
-    const s = document.createElement("script");
-    s.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-    s.onload = () => setReady(true);
-    document.head.appendChild(s);
-  }, []);
-
-  useEffect(() => {
-    if (!ready || !divRef.current || mapRef.current) return;
-    const L = window.L;
-    const map = L.map(divRef.current, { center: [25.7252, -100.3135], zoom: 16, minZoom: 14, maxZoom: 19 });
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19 }).addTo(map);
-    divRef.current.style.filter = "invert(1) hue-rotate(180deg) brightness(.78) saturate(.55)";
+    const map = L.map(divRef.current, {center:campus, zoom:16, minZoom:useStreets?10:16,
+      maxZoom:useStreets?19:18, zoomControl:false, attributionControl:false,
+      maxBounds:useStreets?undefined:campusBounds, maxBoundsViscosity:1});
+    L.control.attribution({prefix:false}).addTo(map);
+    L.control.zoom({position:"bottomright", zoomInTitle:lang==="es"?"Acercar":"Zoom in", zoomOutTitle:lang==="es"?"Alejar":"Zoom out"}).addTo(map);
+    const attribution = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+    const layer = useStreets
+      ? L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:19,attribution})
+      : L.imageOverlay(campusPlan,campusBounds,{attribution,alt:"Ciudad Universitaria"});
+    setTileError(false);
+    if (useStreets) layer.on("load",()=>setTileError(!Array.from(divRef.current?.querySelectorAll(".leaflet-tile") || []).some(tile=>tile.naturalWidth>0)));
+    layer.addTo(map);
     mapRef.current = map;
-  }, [ready]);
+    tiles.current = layer;
+    return () => { layer.off("load"); map.remove(); mapRef.current=null; };
+  }, [lang,useStreets]);
 
   useEffect(() => {
-    if (!mapRef.current || !window.L) return;
-    const L = window.L, map = mapRef.current;
-    Object.values(mksRef.current).forEach(m => map.removeLayer(m));
-    mksRef.current = {};
-    const active = misiones.filter(m => m.estado === "abierta");
-
-    FACULTADES.forEach(f => {
-      const cnt = active.filter(m => m.building_id === f.id).length;
-      const sz = cnt > 0 ? 36 : 24;
-      const fLabel = facultyLabel(f.id);
-      const missionWord = cnt === 1 ? t.mapPopupMission : t.mapPopupMissions;
-      const icon = L.divIcon({
-        className: "",
-        html: `<div style="width:${sz}px;height:${sz}px;
-          background:${cnt > 0 ? "rgba(79,142,247,.2)" : "rgba(11,15,26,.9)"};
-          border:${cnt > 0 ? "2px solid #4F8EF7" : "1px solid #1C2640"};
-          border-radius:9px;display:flex;align-items:center;justify-content:center;
-          font-size:11px;color:${cnt > 0 ? "#7BB3FA" : "#4A5C7A"};font-weight:800;
-          box-shadow:${cnt > 0 ? "0 0 14px rgba(79,142,247,.4)" : "none"};
-          cursor:pointer">${cnt > 0 ? cnt : "·"}</div>`,
-        iconSize: [sz, sz], iconAnchor: [sz/2, sz/2], popupAnchor: [0, -sz/2-4],
-      });
-      const mk = L.marker([f.lat, f.lng], { icon }).addTo(map)
-        .bindPopup(`<div style="font-family:system-ui;padding:2px">
-          <b style="font-size:12px;color:#EEF2FF">${fLabel}</b><br>
-          <span style="font-size:10px;color:#8899BB">${cnt} ${missionWord}</span><br>
-          <button onclick="window.__pu_b('${f.id}')" style="margin-top:6px;background:#4F8EF7;border:none;
-          border-radius:7px;padding:4px 10px;color:#fff;font-size:11px;cursor:pointer">${t.mapPopupView}</button>
-        </div>`);
-      mksRef.current[`f_${f.id}`] = mk;
-    });
-
-    active.forEach((m, i) => {
-      const f = FACULTADES.find(x => x.id === m.building_id);
-      if (!f) return;
-      const lm = localizeMission(m);
-      const angle = (i * 64) * Math.PI / 180;
-      const cfg = rwGet(rw, m.reward_type);
-      const icon = L.divIcon({
-        className: "",
-        html: `<div style="width:30px;height:30px;background:${cfg.color};border-radius:50%;
-          border:2.5px solid #060810;display:flex;align-items:center;justify-content:center;
-          font-size:14px;box-shadow:0 2px 12px ${cfg.color}99;cursor:pointer">${cfg.icon}</div>`,
-        iconSize: [30, 30], iconAnchor: [15, 15], popupAnchor: [0, -18],
-      });
-      const mk = L.marker([f.lat + Math.sin(angle) * .00009, f.lng + Math.cos(angle) * .00009], { icon })
-        .addTo(map)
-        .bindPopup(`<div style="font-family:system-ui;padding:2px">
-          <b style="font-size:12px;color:#EEF2FF">${lm.titulo}</b><br>
-          <span style="color:${cfg.color};font-size:10px;font-weight:700">${cfg.icon} ${cfg.label(m.reward)}</span><br>
-          <button onclick="window.__pu_q('${m.id}')" style="margin-top:6px;background:#4F8EF7;border:none;
-          border-radius:7px;padding:4px 10px;color:#fff;font-size:11px;cursor:pointer">${t.mapPopupView}</button>
-        </div>`);
-      mksRef.current[`q_${m.id}`] = mk;
-    });
-  }, [misiones, ready, lang, t, facultyLabel, rw, localizeMission]);
+    const map = mapRef.current;
+    const resize = () => {
+      if (!divRef.current?.clientWidth) return;
+      map.invalidateSize({pan:false});
+      frameCampus(map, groups);
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(divRef.current);
+    return () => observer.disconnect();
+  }, [groups,lang,useStreets]);
 
   useEffect(() => {
-    window.__pu_b = onBuilding;
-    window.__pu_q = onQuest;
-  }, [onBuilding, onQuest]);
+    const map = mapRef.current;
+    const layer = L.layerGroup().addTo(map);
+    const renderMarkers = () => {
+      layer.clearLayers();
+      for (const {members} of markerGroups(map,groups)) {
+        const g = members[0], m = g.items[0], cfg = rwGet(rw,m.reward_type);
+        const cluster = members.length > 1;
+        const count = members.reduce((sum,b) => sum+b.items.length,0);
+        const title = members.map(b=>facultyLabel(b.id)).join(", ") + " · " +
+          (count > 1 ? count+" "+t.mapPopupMissions : cfg.label(m.reward));
+        const active = members.includes(current);
+        const label = document.createElement("div");
+        label.className = "pin" + (active ? " chosen" : "");
+        label.style.setProperty("--tone", count>1 ? T.a1 : cfg.color);
+        if (count>1) label.textContent = count;
+        else {
+          const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+          svg.setAttribute("viewBox","0 0 24 24");
+          const path = document.createElementNS(svg.namespaceURI,"path");
+          path.setAttribute("d",paths[m.reward_type] || paths.mapa);
+          svg.append(path);
+          label.append(svg);
+        }
+        const icon = L.divIcon({className:"pu-marker",html:label,iconSize:[46,46],iconAnchor:[23,44]});
+        const marker = L.marker([g.lat,g.lng],{icon,title,zIndexOffset:active?1000:0}).addTo(layer);
+        marker.getElement().setAttribute("aria-label",title);
+        if (active && !cluster) {
+          const caption = document.createElement("span");
+          caption.textContent = facultyLabel(g.id);
+          const x = map.latLngToContainerPoint([g.lat,g.lng]).x;
+          const align = x<76 ? "start" : x>map.getSize().x-128 ? "end" : "center";
+          caption.className = "pin-name "+align;
+          marker.getElement().append(caption);
+        }
+        marker.on("click", () => {
+          if (cluster) map.setView([g.lat,g.lng],Math.min(19,map.getZoom()+2));
+          else select(g.id);
+        });
+      }
+    };
+    const labels=L.layerGroup().addTo(map);
+    const updateLabels=()=>{
+      labels.clearLayers();
+      if (!useStreets) drawLabels(map,labels,facultyLabel,groups);
+    };
+    renderMarkers();
+    updateLabels();
+    map.on("zoomend",renderMarkers);
+    map.on("moveend",updateLabels);
+    return () => {
+      map.off("zoomend",renderMarkers);
+      map.off("moveend",updateLabels);
+      labels.remove();
+      layer.remove();
+    };
+  }, [groups,current,select,facultyLabel,rw,t,useStreets]);
+  return <section className="campus" aria-label={t.map}>
+    <div ref={divRef} className="campus-map"/>
+    {!outside && <button className="layers" onClick={()=>setStreets(!streets)}>
+      <Icon name={streets?"mapa":"layers"} size={17}/>
+      {streets?(lang==="es"?"Ver plano":"Campus plan"):(lang==="es"?"Ver calles":"Street map")}
+    </button>}
+    <button className="recenter" aria-label={lang==="es"?"Centrar campus":"Center campus"}
+      onClick={()=>frameCampus(mapRef.current,groups)}><Icon name="focus"/></button>
+    {tileError && <button className="retry" onClick={()=>{setTileError(false); tiles.current.redraw();}}>
+      {lang==="es"?"Recargar mapa":"Reload map"}</button>}
+  </section>;
+}
 
-  return (
-    <div ref={divRef} style={{ width: "100%", height: "100%", background: T.bg0 }}>
-      {!ready && (
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "center",
-          height: "100%", color: T.tx3, fontSize: 12 }}>{t.loadingMap}</div>
-      )}
+function Explore({me,profile,misiones, open, browse, selection, select, filter, setFilter, toggleLang, loading, list, setList}) {
+  const {lang,t,rw,facultyLabel,localizeMission} = useLanguage();
+  const es = lang==="es";
+  const available = React.useMemo(()=>misiones.filter(m=>m.estado==="abierta"),[misiones]);
+  const visible = React.useMemo(()=>available.filter(m=>!filter || m.reward_type===filter),[available,filter]);
+  const groups = React.useMemo(()=>FACULTADES.map(f=>({
+    ...f,items:visible.filter(m=>!m.es_linea && m.building_id===f.id)
+  })).filter(g=>g.items.length),[visible]);
+  const current = groups.find(g=>g.id===selection) || groups.find(g=>g.items.includes(visible[0])) || groups[0];
+  const first = current?.items[0];
+  const results = useRef(null);
+  useEffect(()=>{
+    const item = results.current?.querySelector(".selected");
+    if (item && !list) results.current.scrollTop = item.offsetTop;
+  },[current,list]);
+  const row = (m,highlight=false) => {
+    const cfg = rwGet(rw,m.reward_type);
+    return <button key={m.id} className={"mission-row"+(highlight?" selected":"")} style={{"--tone":cfg.color}}
+      onClick={()=>open(m)}>
+      <span><Icon name={m.reward_type}/></span>
+      <div><small>{m.es_linea?t.online:facultyLabel(m.building_id)||m.edificio} · <b>{cfg.label(m.reward)}</b></small>
+        <strong>{localizeMission(m).titulo}</strong>
+        <small className="byline">{m.user_id===me.id?(es?"Tu publicación":"Your post"):m.user_nombre}{m.salon && !m.es_linea?" · "+m.salon:""}</small></div>
+      <Icon name="next" size={17}/>
+    </button>;
+  };
+  return <main className={"explore"+(list?" list-mode":"")}>
+    <header>
+      <h1><Wordmark/></h1>
+      <div className="campus-title"><strong>Ciudad Universitaria</strong><small>UANL · {canUseSupabase?t.liveDot:t.demoLabel}</small></div>
+      <button className="account" onClick={profile}><Av name={me.nombre} size={36} src={me.photo_url}/><span>{me.nombre}<small>{me.facultad}</small></span></button>
+      <button className="switch-view" onClick={()=>setList(!list)}>
+        <Icon name={list?"mapa":"feed"} size={18}/>{list?t.map:es?"Lista":"List"}
+      </button>
+      <button className="lang" aria-label={t.language} onClick={toggleLang}>{t.languageShort}</button>
+    </header>
+    <div className="campus-filters">
+      {Object.entries(rw).map(([type,cfg])=>
+        <button key={type} style={{"--tone":cfg.color}} aria-pressed={filter===type}
+          onClick={()=>setFilter(filter===type?null:type)}>
+          <Icon name={type} size={18}/>{t.mapScreen[type]}<b>{available.filter(m=>m.reward_type===type).length}</b>
+        </button>)}
     </div>
-  );
+    <LeafletMap groups={groups} current={current} select={select}/>
+    <aside>
+      <div className="results-title"><h2>{es?"Disponibles":"Available"} · {visible.length}</h2>
+        <button onClick={()=>browse(null)}>{es?"Historial y filtros":"History & filters"} <Icon name="next" size={15}/></button>
+      </div>
+      <div className="results" ref={results}>
+        {loading?<Spin/>:!visible.length?<div className="empty">{t.feed.emptyTitle}
+          <button onClick={()=>filter?setFilter(null):browse(null)}>{t.seeAll}</button></div>:
+          visible.map(m=>row(m,current?.items.includes(m)))}
+      </div>
+      <div className="summary" aria-live="polite">
+        {current?.items.length>1?<button className="mission-row" onClick={()=>browse(current.id)}>
+          <span>{current.items.length}</span><div><small>{facultyLabel(current.id)}</small>
+          <strong>{es?"Ver misiones aquí":"View missions here"}</strong></div><Icon name="next"/></button>:
+          first?row(first,true):visible.length?<button className="online" onClick={()=>setList(true)}>{es?"Ver en lista":"View list"} ({visible.length})</button>:!loading?<button className="online" onClick={()=>filter?setFilter(null):browse(null)}>{t.feed.emptyTitle} · {t.seeAll}</button>:null}
+      </div>
+    </aside>
+  </main>;
 }
 
 // ─────────────────────────────────────────────────────────────────
 //  ONBOARDING
 // ─────────────────────────────────────────────────────────────────
-function Onboarding({ onDone }) {
-  const { t, facultyLabel, yearLabel } = useLanguage();
-  const ob = t.onboarding;
-  const [nombre, setNombre] = useState("");
-  const [matricula, setMatricula] = useState("");
-  const [photoUrl, setPhotoUrl] = useState("");
-  const [facId, setFacId]       = useState("fime");
-  const [anio, setAnio]         = useState("1° Año");
-  const [loading, setLoading] = useState(false);
-  const [err, setErr]       = useState("");
-  const fac = facultyLabel(facId);
-
-  const handleCreate = async () => {
-    const n = cleanText(nombre, 40);
-    const mat = cleanMatricula(matricula);
-    if (!validMatricula(mat)) { setErr(ob.errMatricula); return; }
-    setLoading(true); setErr("");
-    try {
-      const matHash = await hashMatricula(mat);
-      let existing = await db.get("usuarios", `matricula_hash=eq.${matHash}`);
-      if (!existing?.length) existing = await db.get("usuarios", `matricula=eq.${mat}`);
-      if (existing?.length) {
-        const userForApp = normalizeUser({ ...existing[0], matricula: existing[0].matricula || mat, matricula_hash: matHash, matricula_last4: mat.slice(-4) });
-        localStorage.setItem("pu_uid", userForApp.id);
-        localStorage.setItem(`pu_matricula_${userForApp.id}`, mat);
-        setLocalUserValue(userForApp.id, "u_points", userForApp.u_points);
-        onDone(userForApp);
-        setLoading(false);
-        return;
-      }
-      if (!n) { setErr(ob.errName); setLoading(false); return; }
-      const rows = await db.insert("usuarios", {
-        nombre: n, matricula_hash: matHash, matricula_last4: mat.slice(-4), avatar: inits(n), facultad: fac, anio,
-        photo_url: safeImageSrc(photoUrl), u_points: 50,
-        social_status: ob.defaultStatus,
-        bio: ob.bioTemplate.replace("{fac}", fac),
-      });
-      const u = Array.isArray(rows) ? rows[0] : rows;
-      if (!u || !u.id) throw new Error("Respuesta inesperada del servidor. Verifica que las tablas estén creadas (corre el SQL en Supabase).");
-      const userForApp = normalizeUser({ ...u, matricula: u.matricula || mat, matricula_hash: matHash, matricula_last4: mat.slice(-4), photo_url: u.photo_url || photoUrl });
-      localStorage.setItem("pu_uid", u.id);
-      localStorage.setItem(`pu_matricula_${u.id}`, mat);
-      setLocalUserValue(u.id, "u_points", userForApp.u_points);
-      onDone(userForApp);
-    } catch (e) {
-      if (/duplicate|unique|already exists/i.test(e.message || "")) {
-        const rows = await db.get("usuarios", `matricula=eq.${mat}`);
-        if (rows?.[0]) {
-          const userForApp = normalizeUser({ ...rows[0], matricula: rows[0].matricula || mat });
-          localStorage.setItem("pu_uid", userForApp.id);
-          localStorage.setItem(`pu_matricula_${userForApp.id}`, mat);
-          setLocalUserValue(userForApp.id, "u_points", userForApp.u_points);
-          onDone(userForApp);
-          setLoading(false);
-          return;
-        }
-      }
-      if (e.noConn || e.message === "SIN_CONEXION" || e.message.includes("Failed to fetch") || e.message.includes("NetworkError")) {
-        setErr(ob.errNoConn);
-      } else if (e.message.includes("relation") || e.message.includes("does not exist")) {
-        setErr(ob.errNoTable);
-      } else {
-        setErr(e.message.slice(0, 220));
-      }
-    }
-    setLoading(false);
-  };
-
-  const avatarColor = pal(nombre || "nuevo");
-
-  return (
-    <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column",
-      justifyContent: "safe center", padding: "24px 22px 0", gap: 20 }}>
-
-      <div style={{ textAlign: "center", paddingBottom: 4 }}>
-        <div style={{ fontFamily: "'Playfair Display', Georgia, serif",
-          fontSize: 54, color: T.tx1, lineHeight: 1, letterSpacing: -2,
-          textShadow: `0 0 80px ${T.aG}` }}>
-          punto<span style={{ color: T.a1 }}>U</span>
-        </div>
-        <div style={{ fontSize: 10, color: T.tx3, letterSpacing: 3, marginTop: 6,
-          textTransform: "uppercase" }}>{t.tagline}</div>
-        <div style={{ width: 40, height: 2, background: T.a1, margin: "10px auto 0",
-          borderRadius: 2, opacity: .6 }} />
-      </div>
-
-      <div style={{ background: T.bg2, border: `1px solid ${T.ln}`, borderRadius: 20,
-        padding: 20, display: "flex", flexDirection: "column", gap: 16 }}>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 12,
-          background: T.bg3, borderRadius: 13, padding: "11px 14px" }}>
-          <Av name={nombre || "—"} size={48} color={avatarColor} src={photoUrl} />
-          <div>
-            <div style={{ fontSize: 15, fontWeight: 700, color: T.tx1, lineHeight: 1.2 }}>
-              {nombre || <span style={{ color: T.tx3 }}>{ob.namePlaceholder}</span>}
-            </div>
-            <div style={{ fontSize: 11, color: T.a1, marginTop: 3 }}>{fac} · {yearLabel(anio)}</div>
-            <div style={{ fontSize: 10, color: validMatricula(matricula) ? T.ok : T.tx3, marginTop: 3 }}>
-              {validMatricula(matricula) ? `${t.profile.matricula} ${maskMatricula(matricula)}` : ob.matriculaPending}
-            </div>
-          </div>
-        </div>
-
-        <ImagePick label={ob.photo} value={photoUrl} onChange={setPhotoUrl} round />
-
-        <Field label={ob.fullName} req value={nombre}
-          onChange={e => setNombre(e.target.value)} placeholder={ob.nameExample} maxLength={40}
-          onKeyDown={e => e.key === "Enter" && handleCreate()} />
-
-        <Field label={ob.matricula} req value={matricula}
-          onChange={e => setMatricula(cleanMatricula(e.target.value))}
-          placeholder={ob.matriculaExample} inputMode="numeric" maxLength={8}
-          hint={ob.matriculaHint} />
-
-        <div>
-          <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: .8,
-            color: T.tx3, textTransform: "uppercase", marginBottom: 7 }}>{ob.faculty}</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
-            {FACULTADES.map(f => (
-              <button key={f.id} onClick={() => setFacId(f.id)} style={{
-                background: facId === f.id ? `${T.a1}18` : T.bg3,
-                border: `1px solid ${facId === f.id ? T.a1 : T.ln}`,
-                borderRadius: 7, padding: "4px 9px", fontSize: 10.5, fontWeight: 600,
-                color: facId === f.id ? T.a1 : T.tx3, cursor: "pointer",
-                fontFamily: "inherit", transition: "all .12s",
-              }}>{facultyLabel(f.id)}</button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: .8,
-            color: T.tx3, textTransform: "uppercase", marginBottom: 7 }}>{ob.year}</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>
-            {YEAR_OPTIONS.map(y => (
-              <button key={y.es} onClick={() => setAnio(y.es)} style={{
-                background: anio === y.es ? `${T.a1}18` : T.bg3,
-                border: `1px solid ${anio === y.es ? T.a1 : T.ln}`,
-                borderRadius: 7, padding: "4px 9px", fontSize: 10.5, fontWeight: 600,
-                color: anio === y.es ? T.a1 : T.tx3, cursor: "pointer",
-                fontFamily: "inherit", transition: "all .12s",
-              }}>{yearLabel(y.es)}</button>
-            ))}
-          </div>
-        </div>
-
-        {err && (
-          <div style={{ background: `${T.err}12`, border: `1px solid ${T.err}35`,
-            borderRadius: 10, padding: "10px 13px", fontSize: 12, color: T.err,
-            lineHeight: 1.5 }}>⚠️ {err}</div>
-        )}
-
-        <Btn onClick={handleCreate} disabled={loading || !validMatricula(matricula)} sz="lg"
-          sx={{ width: "100%", marginTop: 2 }}>
-          {loading ? ob.creating : ob.enter}
-        </Btn>
-      </div>
-
-      <div style={{ textAlign: "center", fontSize: 10, color: T.tx3, lineHeight: 1.6 }}>
-        {ob.footer1}<br />
-        {ob.footer2}
-      </div>
-
-      <LanguageBar compact />
-    </div>
-  );
+function Wordmark() {
+  return <span className="wordmark"><svg viewBox="0 0 40 44" aria-hidden="true">
+    <path fill="currentColor" d="M20 43C17 39 2 26 2 19a18 18 0 1 1 36 0c0 7-15 20-18 24Z"/>
+    <path fill="none" stroke="#fffdf4" strokeWidth="5" d="M12 11v9a8 8 0 0 0 16 0v-9"/>
+  </svg>Punto U</span>;
 }
 
-// ─────────────────────────────────────────────────────────────────
-//  QUEST CARD  (reutilizable)
-// ─────────────────────────────────────────────────────────────────
+function CampusCover(){ return (
+    <div className="cover">
+      <Wordmark/>
+      <div className="print" aria-hidden="true"/>
+      <svg className="locator" viewBox="0 0 110 110" aria-hidden="true">
+        <circle cx="55" cy="55" r="52" fill="none" stroke="currentColor" strokeDasharray="2 5"/>
+        <circle cx="55" cy="55" r="33" fill="none" stroke="currentColor"/>
+        <path d="M55 0v29m0 52v29M0 55h29m52 0h29" stroke="currentColor" strokeWidth="2"/>
+        <circle cx="55" cy="55" r="11" fill="#ff7841" stroke="#fffdf4" strokeWidth="3"/>
+      </svg>
+      <div className="cover-title">Ciudad<br/>Universitaria<span>.</span></div>
+      <div className="imprint">UANL · San Nicolás de los Garza <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a></div>
+    </div>
+  ); }
+
+function DemoEntry({onDone}) {
+  const {lang,t,toggleLang,yearLabel} = useLanguage();
+  const es = lang==="es";
+  const [profiles]=useState(()=>{
+    const users=readLocal("usuarios");
+    const jobs=readLocal("misiones");
+    return DEMO_USERS.map(seed=>{
+      const user=normalizeUser(users.find(row=>row.id===seed.id)||seed);
+      const active=jobs.filter(job=>job.estado==="en_curso" && [job.user_id,job.accepted_by].includes(user.id)).length;
+      return {...user,active};
+    });
+  });
+  const [selected,choose]=useState(profiles[0]);
+  const [error,setError]=useState(false);
+  function enter(event) {
+    event.preventDefault();
+    try {
+      const user=readLocal("usuarios").find(u=>u.id===selected.id);
+      if (!user) throw new Error("Missing demo user");
+      localStorage.setItem("pu_demo_uid",user.id);
+      onDone(normalizeUser(user));
+    } catch { setError(true); }
+  }
+  return <main className="welcome">
+    <CampusCover/>
+    <section>
+      <header><Wordmark/><span>{es?"Prueba local · UANL":"Local demo · UANL"}</span>
+        <button className="lang" aria-label={t.language} onClick={toggleLang}>{t.languageShort}</button>
+      </header>
+      <form onSubmit={enter}>
+        <h1>{es?"Elige un perfil":"Choose a profile"}</h1>
+        <p>{es?"Publica una misión. Luego, en Perfil, elige «Cambiar perfil» para aceptarla con la otra cuenta.":"Post a mission. Then open Profile and choose “Switch profile” to accept it with the other account."}</p>
+        <fieldset>
+          <legend>{es?"Perfiles de ejemplo":"Sample profiles"}</legend>
+          {profiles.map(u=><label key={u.id}>
+            <input type="radio" name="demo" value={u.id} checked={selected.id===u.id} onChange={()=>choose(u)}/>
+            <Av name={u.nombre} size={44} src={u.photo_url}/>
+            <span><strong>{u.nombre}</strong><small>{u.facultad} · {yearLabel(u.anio)}</small></span>
+            {u.active>0&&<span className="demo-active">{u.active} {es?"en curso":"active"}</span>}
+          </label>)}
+        </fieldset>
+        <button className="enter" type="submit">{es?"Explorar el campus":"Explore campus"} · {selected.nombre.split(" ")[0]}<Icon name="next"/></button>
+        <p className="local-note">{es?"Son perfiles ficticios. Tu actividad se guarda solo en este navegador.":"These are fictional profiles. Your activity stays in this browser."}</p>
+        {error && <p role="alert">{es?"No se pudo abrir el perfil. Revisa el almacenamiento del navegador.":"Could not open this profile. Check browser storage."}</p>}
+      </form>
+    </section>
+  </main>;
+}
+
 function QuestCard({ m, onClick }) {
   const { rw, ago, facultyLabelFromText, t } = useLanguage();
   const cfg = rwGet(rw, m.reward_type);
   const building = m.es_linea ? t.online : (facultyLabelFromText(m.edificio) || m.edificio);
   return (
-    <div onClick={onClick} className="tap" style={{
+    <div onClick={onClick} role="button" tabIndex={0} onKeyDown={e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); }
+    }} className="tap" style={{
       background: T.bg2, border: `1px solid ${T.ln}`, borderRadius: 16,
       padding: "12px 13px", cursor: "pointer", position: "relative", overflow: "hidden",
       transition: "border-color .14s",
@@ -828,19 +719,19 @@ function QuestCard({ m, onClick }) {
 
       <div style={{ paddingLeft: 10, display: "flex", gap: 10, alignItems: "flex-start" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 13.5, fontWeight: 700, color: T.tx1, marginBottom: 3,
+          <div style={{ fontSize: 14, fontWeight: 700, color: T.tx1, marginBottom: 4,
             lineHeight: 1.35, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             {m.titulo}
           </div>
-          <div style={{ fontSize: 10, color: T.tx3, marginBottom: 8 }}>
-            🏛 {building}{m.salon && !m.es_linea ? ` · ${m.salon}` : ""}
+          <div style={{ fontSize: 11.5, color: T.tx3, marginBottom: 8 }}>
+            {building}{m.salon && !m.es_linea ? ` · ${m.salon}` : ""}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
             <Av name={m.user_nombre} size={20} />
             <span style={{ fontSize: 11, fontWeight: 600, color: T.tx2 }}>{m.user_nombre}</span>
             {m.user_rating > 0 && <>
               <StarsRow v={m.user_rating} size={9} />
-              <span style={{ fontSize: 9, color: T.tx3 }}>{m.user_rating}</span>
+              <span style={{ fontSize: 11, color: T.tx3 }}>{m.user_rating}</span>
             </>}
           </div>
         </div>
@@ -849,13 +740,13 @@ function QuestCard({ m, onClick }) {
           gap: 5, flexShrink: 0 }}>
           <div style={{ background: cfg.glow, border: `1px solid ${cfg.color}40`,
             borderRadius: 11, padding: "6px 10px", textAlign: "center",
-            boxShadow: `0 0 16px ${cfg.glow}` }}>
-            <div style={{ fontSize: 18 }}>{cfg.icon}</div>
+            boxShadow: "none" }}>
+            <div style={{ color:cfg.color }}><Icon name={m.reward_type} size={18}/></div>
             <div style={{ fontSize: 11, fontWeight: 800, color: cfg.color, marginTop: 2 }}>
               {cfg.label(m.reward)}
             </div>
           </div>
-          <Chip icon="U" label={`${uPointsForMission(m)} U Points`} color={T.gold} />
+          <Chip label={`${uPointsForMission(m)} U Points`} color={T.gold} />
           <div style={{ fontSize: 9.5, color: T.tx3 }}>{ago(m.created_at)}</div>
         </div>
       </div>
@@ -867,11 +758,24 @@ function QuestCard({ m, onClick }) {
 //  MAIN APP
 // ─────────────────────────────────────────────────────────────────
 export default function PuntoU() {
-  const { t, ago, rw, statusOf, facultyLabel, facultyLabelFromText, yearLabel, localizeMission, lang } = useLanguage();
+  const [account,setAccount]=useState(null);
+  useEffect(()=>{
+    if(!client)return;
+    const {data:{subscription}}=client.auth.onAuthStateChange((event,session)=>{
+      if (event==="SIGNED_OUT" || (account && session?.user?.id !== account.id)) setAccount(null);
+    });
+    return ()=>subscription.unsubscribe();
+  },[account?.id]);
+  return <Workspace key={account?.id || "guest"} account={account} enter={setAccount}/>;
+}
+
+function Workspace({account,enter}) {
+  const { t, toggleLang, ago, rw, statusOf, facultyLabel, facultyLabelFromText, yearLabel, localizeMission, lang } = useLanguage();
   /* ── state ── */
-  const [me, setMe]                   = useState(null);
+  const [me,setMe] = useState(()=>normalizeUser(account));
   const [authLoad, setAuthLoad]       = useState(true);
   const [misiones, setMisiones]       = useState([]);
+  const [missionsError,setMissionsError]=useState(false);
   const [mLoad, setMLoad]             = useState(true);
   const [cmts, setCmts]               = useState([]);
   const [msgs, setMsgs]               = useState([]);
@@ -882,6 +786,20 @@ export default function PuntoU() {
   const [usersLoad, setUsersLoad]     = useState(false);
   const [socialTab, setSocialTab]     = useState("misiones");
 
+  const shell = useRef(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const resize = () => {
+      if (shell.current && viewport.scale === 1) shell.current.style.height = viewport.height+"px";
+    };
+    resize();
+    viewport.addEventListener("resize",resize);
+    return () => viewport.removeEventListener("resize",resize);
+  }, [authLoad]);
+  const [acting, setActing] = useState(false);
+  const [selection, select] = useState(null);
+  const [mapFilter, setMapFilter] = useState(null);
   const [screen, setScreen]           = useState("mapa");
   const [navTab, setNavTab]           = useState("mapa");
   const [history, setHistory]         = useState([]);
@@ -889,9 +807,12 @@ export default function PuntoU() {
   const [selMision, setSelMision]     = useState(null);
   const [chatWith, setChatWith]       = useState(null);
   const [perfilUID, setPerfilUID]     = useState(null);
+  const [search,setSearch] = useState("");
+  const [list,setList] = useState(false);
   const [fbuild, setFbuild]           = useState(null);
   const [ftype, setFtype]             = useState("all");
   const [fstatus, setFstatus]         = useState("activas");
+  const [participation, setParticipation] = useState("all");
 
   /* nueva misión */
   const [nTitulo, setNTitulo]         = useState("");
@@ -907,7 +828,7 @@ export default function PuntoU() {
   /* calificar */
   const [calStars, setCalStars]       = useState(0);
   const [calText, setCalText]         = useState("");
-  const [calTipo, setCalTipo]         = useState("");
+  const [reviewed,setReviewed]=useState([]);
   const [calLoad, setCalLoad]         = useState(false);
 
   /* comentarios */
@@ -924,10 +845,6 @@ export default function PuntoU() {
   const [editStatus, setEditStatus]   = useState(false);
   const [statusText, setStatusText]   = useState("");
 
-  useEffect(() => {
-    setCalTipo(t.rate.asRequester);
-  }, [lang, t.rate.asRequester]);
-
   /* toast */
   const [toast, setToast]             = useState(null);
   const toastTimer                    = useRef(null);
@@ -938,45 +855,50 @@ export default function PuntoU() {
 
   /* ── auth ── */
   useEffect(() => {
-    const uid = localStorage.getItem("pu_uid");
-    if (!uid) { setAuthLoad(false); return; }
-    // Timeout ensures we never get stuck on the loading screen
-    const timer = setTimeout(() => setAuthLoad(false), 5000);
-    db.get("usuarios", `id=eq.${uid}`)
-      .then(rows => {
-        if (rows?.[0]) {
-          const localMatricula = localStorage.getItem(`pu_matricula_${rows[0].id}`);
-          setMe(normalizeUser({ ...rows[0], matricula: rows[0].matricula || localMatricula || rows[0].matricula_last4 || "" }));
-        } else localStorage.removeItem("pu_uid");
-      })
-      .catch(e => { console.warn("auth error:", e.message); })
-      .finally(() => { clearTimeout(timer); setAuthLoad(false); });
+    if (!canUseSupabase) {
+      const id=localStorage.getItem("pu_demo_uid");
+      if (DEMO_USERS.some(u=>u.id===id)) setMe(normalizeUser(readLocal("usuarios").find(u=>u.id===id)));
+      setAuthLoad(false);
+      return;
+    }
+    setAuthLoad(false);
   }, []);
+
+  useEffect(()=>{
+    if (!me) return;
+    let active=true;
+    const load=()=>db.get("resenas",`de_user_id=eq.${me.id}`)
+      .then(rows=>{if(active)setReviewed(rows.map(r=>r.mision_id))})
+      .catch(()=>{if(active)toast$(t.toast.noConn,"err")});
+    load();
+    const stop=subscribe("resenas",load);
+    return ()=>{active=false;stop()};
+  },[me?.id]);
 
   /* ── misiones ── */
   const loadMisiones = useCallback(async () => {
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
       const data = await db.get("misiones", "");
-      clearTimeout(timer);
+      setMissionsError(false);
       setMisiones(data || []);
+      setSelMision(prev=>prev?data.find(m=>m.id===prev.id)||prev:null);
     } catch (e) {
-      console.warn("loadMisiones error:", e.message);
+      setMissionsError(true);
     }
     setMLoad(false);
   }, []);
-  useEffect(() => { loadMisiones(); }, []);
-  useEffect(() => subscribe("misiones", loadMisiones), [loadMisiones]);
+  useEffect(() => {
+    if (!me) return;
+    loadMisiones();
+    return subscribe("misiones",loadMisiones);
+  },[me?.id,loadMisiones]);
 
   const loadUsuarios = useCallback(async () => {
     setUsersLoad(true);
     try {
       const data = await db.get("usuarios", "");
-      setUsuarios((data || []).map(u => normalizeUser({
-        ...u,
-        matricula: u.matricula || localStorage.getItem(`pu_matricula_${u.id}`) || u.matricula_last4 || "",
-      })));
+      setUsuarios(data.map(normalizeUser));
+      setMe(prev=>normalizeUser(data.find(u=>u.id===prev?.id)||prev));
     } catch (e) {
       console.warn("loadUsuarios error:", e.message);
     } finally {
@@ -984,43 +906,52 @@ export default function PuntoU() {
     }
   }, []);
   useEffect(() => { if (me) loadUsuarios(); }, [me?.id, loadUsuarios]);
-  useEffect(() => subscribe("usuarios", loadUsuarios), [loadUsuarios]);
+  useEffect(() => me ? subscribe("usuarios", loadUsuarios) : undefined, [me?.id,loadUsuarios]);
 
   /* ── comentarios ── */
   useEffect(() => {
-    if (!selMision) return;
+    if (screen !== "detalle" || !selMision) return;
+    let active = true;
     const load = () =>
       db.get("comentarios", `mision_id=eq.${selMision.id}&order=created_at.asc`)
-        .then(d => setCmts(d || [])).catch(() => {});
+        .then(d => active && setCmts(d || [])).catch(() => {});
     load();
-    return subscribe("comentarios", load);
-  }, [selMision?.id]);
+    const stop = subscribe("comentarios", load);
+    return () => { active=false; stop(); };
+  }, [screen, selMision?.id]);
 
   /* ── mensajes ── */
   useEffect(() => {
-    if (!chatWith || !me) return;
+    if (screen !== "chat" || !chatWith || !me) return;
+    let active = true;
     const load = () =>
       db.get("mensajes",
         `or=(and(de_user_id.eq.${me.id},para_user_id.eq.${chatWith.id}),and(de_user_id.eq.${chatWith.id},para_user_id.eq.${me.id}))&order=created_at.asc`)
         .then(d => {
+          if (!active) return;
           setMsgs(d || []);
           setTimeout(() => chatEnd.current?.scrollIntoView({ behavior: "smooth" }), 80);
         }).catch(() => {});
     load();
-    return subscribe("mensajes", load);
-  }, [chatWith?.id, me?.id]);
+    const stop = subscribe("mensajes", load);
+    return () => { active=false; stop(); };
+  }, [screen, chatWith?.id, me?.id]);
 
   /* ── nav helpers ── */
   const push = s => { setHistory(h => [...h, screen]); setScreen(s); };
+  const resetFeed = () => {
+    setSearch(""); setFbuild(null); setFtype("all"); setFstatus("activas"); setParticipation("all");
+  };
   const back = () => {
+    if (screen === "feed") resetFeed();
     if (history.length) { setScreen(history[history.length - 1]); setHistory(h => h.slice(0, -1)); }
     else { setScreen("mapa"); setNavTab("mapa"); }
   };
   const navTo = tab => {
-    setHistory([]); setNavTab(tab);
+    setHistory([]); setNavTab(tab); resetFeed(); setList(false);
     if (tab === "mapa")     { loadMisiones(); setScreen("mapa"); }
-    if (tab === "feed")     { setFbuild(null); setFtype("all"); setFstatus("activas"); loadMisiones(); setScreen("feed"); }
-    if (tab === "social")   { setFbuild(null); setFtype("all"); setFstatus("activas"); loadMisiones(); loadUsuarios(); setScreen("social"); }
+    if (tab === "feed")     { loadMisiones(); setScreen("feed"); }
+    if (tab === "social")   { loadMisiones(); loadUsuarios(); setScreen("social"); }
     if (tab === "nueva")    { setScreen("nueva"); }
     if (tab === "chat")     { loadChatUsers(); setScreen("chatlist"); }
     if (tab === "perfil")   { setPerfilUID(me?.id); loadPerfil(me?.id); setScreen("perfil"); }
@@ -1049,10 +980,7 @@ export default function PuntoU() {
       const uids = [...new Set([...fromMsgs, ...fromMine, ...fromAccepted])]
         .filter(id => id && id !== me.id);
       const users = uids.length ? (await db.get("usuarios", `id=in.(${uids.join(",")})`)) || [] : [];
-      setChatUsers(users.map(u => normalizeUser({
-        ...u,
-        matricula: u.matricula || localStorage.getItem(`pu_matricula_${u.id}`) || u.matricula_last4 || "",
-      })));
+      setChatUsers(users.map(normalizeUser));
     } catch (e) {
       console.warn("loadChatUsers error:", e.message);
       setChatUsers([]);
@@ -1069,19 +997,19 @@ export default function PuntoU() {
         db.get("usuarios", `id=eq.${uid}`),
         db.get("resenas", `para_user_id=eq.${uid}`),
       ]);
+      if (!u) throw Error("Profile unavailable");
       if (u) {
-        const localMatricula = localStorage.getItem(`pu_matricula_${u.id}`);
-        setPerfilData(normalizeUser({ ...u, matricula: u.matricula || localMatricula || u.matricula_last4 || "", resenas: resenas || [] }));
+        setPerfilData(normalizeUser({...u,resenas:resenas.filter(r=>r.mision_id)}));
       }
-    } catch {}
+    } catch {toast$(t.toast.noConn,"err");back();}
   };
 
   /* ── actions ── */
   const publicar = async () => {
-    const reward = cleanReward(nReward);
+    const reward = cleanReward(nReward,nType);
     const titulo = cleanText(nTitulo, 90);
     const descripcion = cleanMultiline(nDesc, 800);
-    if (!titulo || !reward || !me) return;
+    if (publishing || !titulo || !reward || !me) return;
     setPublishing(true);
     try {
       const f = FACULTADES.find(x => x.id === nBuild);
@@ -1090,15 +1018,16 @@ export default function PuntoU() {
         reward, reward_type: nType, u_points: uPointsForMission({ reward, reward_type: nType }),
         edificio: nLinea ? t.online : (facultyLabel(nBuild) || t.newMissionScreen.campus),
         salon: nLinea ? "" : nSalon,
-        es_linea: nLinea, building_id: nBuild,
-        lat: f?.lat, lng: f?.lng,
+        es_linea: nLinea, building_id: nLinea ? null : nBuild,
+        lat: nLinea ? null : f?.lat, lng: nLinea ? null : f?.lng,
         user_id: me.id, user_nombre: me.nombre,
         user_avatar: inits(me.nombre), user_rating: me.rating || 0,
         image_url: safeImageSrc(nImage),
         estado: "abierta", tags: [t.newMissionScreen.tagNew],
       });
-      await db.patch("usuarios", me.id, { quests_posted: (me.quests_posted || 0) + 1 });
-      setMe(p => ({ ...p, quests_posted: (p.quests_posted || 0) + 1 }));
+      if (!canUseSupabase) localPatch("usuarios",me.id,{});
+      await loadUsuarios();
+      setMapFilter(null); select(nLinea ? null : nBuild);
       setNTitulo(""); setNDesc(""); setNReward(""); setNLinea(false); setNSalon(""); setNImage("");
       await loadMisiones();
       toast$(t.toast.published);
@@ -1109,98 +1038,56 @@ export default function PuntoU() {
     setPublishing(false);
   };
 
-  const aceptarMision = async () => {
-    if (!selMision || !me) return;
+  const changeMission = async action => {
+    const m=selMision;
+    if (!m || acting || !me) return;
+    setActing(true);
     try {
-      await db.patch("misiones", selMision.id, {
-        estado: "en_curso",
-        accepted_by: me.id,
-        accepted_by_nombre: me.nombre,
-        accepted_at: new Date().toISOString(),
-      });
-      const newComments = await db.insert("comentarios", {
-        mision_id: selMision.id, user_id: me.id,
-        user_nombre: me.nombre, user_avatar: inits(me.nombre),
-        texto: t.detail.acceptedMsg,
-      });
-      await db.insert("mensajes", {
-        de_user_id: me.id, para_user_id: selMision.user_id,
-        texto: t.detail.chatOpen.replace("{title}", selMision.titulo),
-      });
-      setSelMision(p => ({ ...p, estado: "en_curso", accepted_by: me.id, accepted_by_nombre: me.nombre }));
-      setCmts(p => [...p, ...newComments]);
-      setMisiones(p => p.map(m => m.id === selMision.id ? { ...m, estado: "en_curso", accepted_by: me.id, accepted_by_nombre: me.nombre } : m));
-      await loadMisiones();
-      toast$(t.toast.accepted);
-      const [owner] = await db.get("usuarios", `id=eq.${selMision.user_id}`);
-      if (owner) openChat(owner);
-    } catch (e) { toast$("Error: " + e.message.slice(0, 60), "err"); }
-  };
+      let updated;
+      if (canUseSupabase) updated=await api.transition(m.id,action);
+      else {
+        const latest=localGet("misiones",`id=eq.${m.id}`)[0];
+        const owner=latest?.user_id===me.id;
+        const now=new Date().toISOString();
+        let patch;
+        if(action==="accept" && latest?.estado==="abierta" && !owner) {
+          patch={estado:"en_curso",accepted_by:me.id,accepted_by_nombre:me.nombre,accepted_at:now};
+        } else if(action==="complete" && latest?.estado==="en_curso" && owner && latest.accepted_by && latest.accepted_by!==me.id) {
+          const helper=localGet("usuarios",`id=eq.${latest.accepted_by}`)[0];
+          if (!helper) throw Error("missing helper");
+          patch={estado:"completada",completed_at:now,u_points:COMPLETION_POINTS};
 
-  const completarMision = async () => {
-    if (!selMision || !me) return;
-    const helperId = selMision.accepted_by || (selMision.user_id !== me.id ? me.id : null);
-    const earned = uPointsForMission(selMision);
-    try {
-      await db.patch("misiones", selMision.id, {
-        estado: "completada",
-        completed_at: new Date().toISOString(),
-        u_points: earned,
-      });
-      await db.insert("comentarios", {
-        mision_id: selMision.id, user_id: me.id,
-        user_nombre: me.nombre, user_avatar: inits(me.nombre),
-        texto: t.detail.completedMsg,
-      });
-      if (helperId === me.id) {
-        const nextPoints = (me.u_points || 0) + earned;
-        await db.patch("usuarios", me.id, { quests_done: (me.quests_done || 0) + 1, u_points: nextPoints });
-        setLocalUserValue(me.id, "u_points", nextPoints);
-        setMe(p => normalizeUser({ ...p, quests_done: (p.quests_done || 0) + 1, u_points: nextPoints }));
-      } else if (helperId) {
-        const [helper] = await db.get("usuarios", `id=eq.${helperId}`);
-        if (helper) {
-          const nextPoints = (Number(helper.u_points) || Number(localUserValue(helperId, "u_points") || 50)) + earned;
-          await db.patch("usuarios", helperId, {
-            quests_done: (helper.quests_done || 0) + 1,
-            u_points: nextPoints,
-          });
-          setLocalUserValue(helperId, "u_points", nextPoints);
-        }
+        } else if(action==="cancel" && owner && ["abierta","en_curso"].includes(latest.estado)) {
+          patch={estado:"cancelada",canceled_at:now};
+        } else throw Error("invalid state");
+        [updated]=localPatch("misiones",m.id,patch);
+        if (action==="complete") localPatch("usuarios",latest.accepted_by,{});
       }
-      setSelMision(p => ({ ...p, estado: "completada", completed_at: new Date().toISOString(), u_points: earned }));
-      setMisiones(p => p.map(m => m.id === selMision.id ? { ...m, estado: "completada", u_points: earned } : m));
-      toast$(t.toast.completed);
-    } catch (e) { toast$("Error: " + e.message.slice(0, 60), "err"); }
-  };
-
-  const cancelarMision = async () => {
-    if (!selMision || !me || selMision.user_id !== me.id) return;
-    try {
-      await db.patch("misiones", selMision.id, {
-        estado: "cancelada",
-        canceled_at: new Date().toISOString(),
-      });
-      await db.insert("comentarios", {
-        mision_id: selMision.id, user_id: me.id,
-        user_nombre: me.nombre, user_avatar: inits(me.nombre),
-        texto: t.detail.canceledMsg,
-      });
-      setSelMision(p => ({ ...p, estado: "cancelada" }));
-      setMisiones(p => p.map(m => m.id === selMision.id ? { ...m, estado: "cancelada" } : m));
-      toast$(t.toast.canceled, "warn");
-    } catch (e) { toast$("Error: " + e.message.slice(0, 60), "err"); }
+      setSelMision(prev=>prev?.id===updated.id?updated:prev);
+      setMisiones(rows=>rows.map(row=>row.id===updated.id?updated:row));
+      toast$(action==="accept"?t.toast.accepted:action==="complete"?t.toast.completed:t.toast.canceled);
+      if (action==="accept") {
+        try {
+          await db.insert("mensajes",{de_user_id:me.id,para_user_id:m.user_id,texto:t.detail.chatOpen.replace("{title}",m.titulo)});
+          const [owner]=await db.get("usuarios",`id=eq.${m.user_id}`);
+          if (owner) openChat(owner);
+        } catch {toast$(t.toast.sendError,"err")}
+      }
+    } catch {
+      toast$(lang==="es"?"No se guardó el cambio. Revisa la misión.":"Change not saved. Check the mission.","err");
+      await loadMisiones();
+    } finally {setActing(false)}
   };
 
   const enviarCmt = async () => {
-    if (!cmtText.trim() || !selMision || !me) return;
+    if (cmtLoad || !cmtText.trim() || !selMision || !me) return;
     setCmtLoad(true);
     try {
       const rows = await db.insert("comentarios", {
         mision_id: selMision.id, user_id: me.id,
         user_nombre: me.nombre, user_avatar: inits(me.nombre), texto: cleanText(cmtText, 450),
       });
-      setCmts(p => [...p, ...(rows || [])]);
+      setCmts(p=>[...p,...rows.filter(r=>!p.some(c=>c.id===r.id))]);
       setCmtText("");
     } catch { toast$(t.toast.commentError, "err"); }
     setCmtLoad(false);
@@ -1211,30 +1098,37 @@ export default function PuntoU() {
     const text = cleanText(msgText, 500); setMsgText("");
     try {
       const rows = await db.insert("mensajes", { de_user_id: me.id, para_user_id: chatWith.id, texto: text });
-      setMsgs(p => [...p, ...(rows || [])]);
+      setMsgs(p=>[...p,...rows.filter(r=>!p.some(c=>c.id===r.id))]);
       loadChatUsers();
       setTimeout(() => chatEnd.current?.scrollIntoView({ behavior: "smooth" }), 80);
     }
-    catch { toast$(t.toast.sendError, "err"); }
+    catch { setMsgText(draft => draft || text); toast$(t.toast.sendError, "err"); }
   };
 
+  const reviewTarget = m => !m || m.estado!=="completada" ? null :
+    m.user_id===me?.id ? m.accepted_by : m.accepted_by===me?.id ? m.user_id : null;
   const enviarCal = async () => {
-    if (!calStars || !calText.trim() || !perfilUID || !me) return;
+    const m=selMision;
+    const target=reviewTarget(m);
+    const texto=cleanText(calText,450);
+    if (!target || target===me.id || !calStars || !texto || calLoad || reviewed.includes(m.id)) return;
     setCalLoad(true);
     try {
-      await db.insert("resenas", {
-        de_user_id: me.id, para_user_id: perfilUID,
-        de_nombre: me.nombre, de_avatar: inits(me.nombre),
-        estrellas: calStars, texto: cleanText(calText, 500), tipo: calTipo,
-      });
-      const rs = await db.get("resenas", `para_user_id=eq.${perfilUID}`);
-      const avg = +(rs.reduce((s, r) => s + r.estrellas, 0) / rs.length).toFixed(1);
-      await db.patch("usuarios", perfilUID, { rating: avg, total_reviews: rs.length });
-      setCalStars(0); setCalText("");
-      await loadPerfil(perfilUID);
-      toast$(t.toast.ratingSent); back();
-    } catch (e) { toast$("Error: " + e.message.slice(0, 60), "err"); }
-    setCalLoad(false);
+      if (canUseSupabase) await api.review(m.id,calStars,texto);
+      else {
+        const stored=localGet("misiones",`id=eq.${m.id}`)[0];
+        if(reviewTarget(stored)!==target || localGet("resenas",`mision_id=eq.${m.id}&de_user_id=eq.${me.id}`).length)
+          throw Error("invalid review");
+        localInsert("resenas",{mision_id:m.id,de_user_id:me.id,para_user_id:target,de_nombre:me.nombre,
+          de_avatar:inits(me.nombre),estrellas:calStars,texto,tipo:target===m.user_id?"como solicitante":"como ayudante"});
+        localPatch("usuarios",target,{});
+      }
+      setReviewed(ids=>[...new Set([...ids,m.id])]);
+      setCalStars(0);setCalText("");
+      await loadUsuarios();
+      toast$(t.toast.ratingSent);back();
+    } catch {toast$(lang==="es"?"No se pudo registrar la reseña.":"Could not save review.","err")}
+    finally {setCalLoad(false)}
   };
 
   const guardarBio = async () => {
@@ -1271,9 +1165,20 @@ export default function PuntoU() {
     } catch { toast$(t.toast.saveError, "err"); }
   };
 
-  const salir = () => {
-    localStorage.removeItem("pu_uid");
-    setMe(null); setPerfilData(null); setChatWith(null); setHistory([]); setScreen("mapa"); setNavTab("mapa");
+  const salir = async () => {
+    if (canUseSupabase) {
+      const {error}=await client.auth.signOut({scope:"local"});
+      if(error) toast$(t.toast.noConn,"err");
+      else enter(null);
+      return;
+    }
+    localStorage.removeItem("pu_demo_uid");
+    setReviewed([]);
+    setNTitulo(""); setNDesc(""); setNReward(""); setNLinea(false); setNSalon(""); setNImage("");
+    setNBuild("fime"); setNType("money"); setMsgs([]); setChatUsers([]); setSelMision(null);
+    setEditStatus(false); setEditBio(false);
+    setUsuarios([]);setPerfilUID(null);setCalStars(0);setCalText("");
+    setList(false); resetFeed(); select(null); setMapFilter(null); setMe(null); setPerfilData(null); setChatWith(null); setHistory([]); setScreen("mapa"); setNavTab("mapa");
   };
 
   const rateTipoLabel = tipo =>
@@ -1281,27 +1186,42 @@ export default function PuntoU() {
     (tipo === "como ayudante" || tipo === t.rate.asHelper) ? t.rate.helper : tipo;
 
   /* ── filtered feed ── */
+  const query = searchText(search);
+  const pendingReviews = participation === "pending";
+  const filtered = Boolean(query || fbuild || ftype !== "all" || fstatus !== "activas" || participation !== "all");
+  const matchesParticipation = m => {
+    if (pendingReviews) return Boolean(reviewTarget(m)) && !reviewed.includes(m.id);
+    if (participation === "posted") return m.user_id === me?.id;
+    if (participation === "accepted") return m.accepted_by === me?.id;
+    return true;
+  };
+  const currentRating=m=>usuarios.find(u=>u.id===m.user_id)?.rating ?? m.user_rating ?? 0;
   const feedItems = misiones.filter(m =>
-    (!fbuild || m.building_id === fbuild) &&
+    matchesParticipation(m) &&
+    (!fbuild || (!m.es_linea && m.building_id === fbuild)) &&
     (ftype === "all" || m.reward_type === ftype) &&
-    (fstatus === "all" ||
+    (pendingReviews || fstatus === "all" ||
       (fstatus === "activas" && ["abierta", "en_curso"].includes(m.estado)) ||
       (fstatus === "cerradas" && ["completada", "cancelada"].includes(m.estado)) ||
       m.estado === fstatus)
-  ).map(localizeMission);
+  ).map(m=>localizeMission({...m,user_rating:currentRating(m)})).filter(m=>!query || searchText([
+    m.titulo,m.descripcion,m.user_nombre,m.es_linea ? t.online : facultyLabel(m.building_id),
+    m.edificio,m.salon
+  ].join(" ")).includes(query));
   const publicUsers = usuarios
     .filter(u => u.id !== me?.id)
     .sort((a, b) => (b.rating || 0) - (a.rating || 0) || new Date(b.created_at || 0) - new Date(a.created_at || 0));
   const wallet = uPointEquiv(me?.u_points);
-  const myCompleted = misiones.filter(m => m.estado === "completada" && (m.accepted_by === me?.id || m.user_id === me?.id));
+  const myCompleted = misiones.filter(m => m.estado === "completada" && m.accepted_by === me?.id)
+    .sort((a,b)=>new Date(b.completed_at||b.created_at)-new Date(a.completed_at||a.created_at));
 
   /* ── loading ── */
   if (authLoad) return (
-    <div style={{ fontFamily: "'Playfair Display',serif", background: T.bg0,
+    <div style={{ fontFamily: "'Georgia',serif", background: T.bg0,
       minHeight: "100vh", display: "flex", justifyContent: "center", alignItems: "center" }}>
       <div style={{ textAlign: "center" }}>
         <div style={{ fontSize: 46, color: T.tx1, letterSpacing: -2 }}>
-          punto<span style={{ color: T.a1 }}>U</span>
+          Punto <span style={{ color: T.a1 }}>U</span>
         </div>
         <Spin n={18} />
       </div>
@@ -1312,12 +1232,12 @@ export default function PuntoU() {
   const toastColor = toast?.type === "err" ? T.err : toast?.type === "warn" ? T.warn : T.ok;
 
   return (
-    <div style={{ fontFamily: "'Sora',system-ui,sans-serif",
-      background: T.bg1, minHeight: "100vh", height: "100dvh",
+    <div ref={shell} style={{ fontFamily: "'Manrope',system-ui,sans-serif",
+      background: T.bg1, height: "100dvh",
       display: "flex", justifyContent: "center", alignItems: "stretch", padding: 0,
       overflow: "hidden" }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=Sora:wght@400;500;600;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
         * { box-sizing: border-box; margin: 0; padding: 0; }
         html, body, #root { min-height: 100%; height: 100%; background: ${T.bg1}; overscroll-behavior: none; }
         ::-webkit-scrollbar { width: 3px; }
@@ -1332,7 +1252,7 @@ export default function PuntoU() {
       `}</style>
 
       {/* ── app shell ── */}
-      <div style={{ width: "100%", maxWidth: 520, height: "100dvh", background: T.bg1, borderRadius: 0,
+      <div className="pu-shell" style={{ width: "100%", height: "100%", background: T.bg1, borderRadius: 0,
         overflow: "hidden", display: "flex", flexDirection: "column", position: "relative",
         boxShadow: "none", paddingTop: "env(safe-area-inset-top)" }}>
 
@@ -1340,63 +1260,21 @@ export default function PuntoU() {
           /* ── onboarding ── */
           <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column",
             animation: "fadeUp .4s ease" }}>
-            <Onboarding onDone={u => { setMe(u); setScreen("mapa"); }} />
+            {canUseSupabase ? <EmailEntry brand={<CampusCover/>} onDone={enter}/> : <DemoEntry onDone={setMe}/>}
           </div>
         ) : (
           /* ── main ── */
-          <div style={{ flex: 1, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+          <div className="workspace">
+            <div className={"content view-"+screen} key={screen}>
 
             {/* ══════ MAPA ══════ */}
-            {screen === "mapa" && (
-              <div style={{ ...ss, animation: "fadeUp .3s ease" }}>
-                <div style={{ padding: "4px 16px 6px", display: "flex",
-                  justifyContent: "space-between", alignItems: "center", flexShrink: 0 }}>
-                  <div>
-                    <div style={{ fontFamily: "'Playfair Display',serif", fontSize: 27,
-                      color: T.tx1, lineHeight: 1, letterSpacing: -1 }}>
-                      punto<span style={{ color: T.a1 }}>U</span>
-                    </div>
-                    <div style={{ fontSize: 9.5, color: T.tx3, marginTop: 1 }}>
-                      {misiones.filter(m => m.estado === "abierta").length} {t.mapScreen.missionsCount} ·{" "}
-                      <span style={{ color: T.ok }}>{t.liveDot}</span>
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <Btn sz="sm" onClick={() => navTo("nueva")}>{t.addMission}</Btn>
-                    <Av name={me.nombre} size={32} src={me.photo_url} sx={{ cursor: "pointer" }}
-                      onClick={() => navTo("perfil")} />
-                  </div>
-                </div>
-
-                <div style={{ flex: 1, overflow: "hidden" }}>
-                  <LeafletMap misiones={misiones}
-                    onBuilding={bid => { setFbuild(bid); setFtype("all"); push("feed"); }}
-                    onQuest={qid => { const m = misiones.find(x => x.id === qid); if (m) openMision(m); }}
-                  />
-                </div>
-
-                {/* stats bar */}
-                <div style={{ display: "flex", gap: 6, padding: "6px 12px 4px",
-                  background: T.bg2, borderTop: `1px solid ${T.ln}`, flexShrink: 0 }}>
-                  {Object.entries(rw).map(([type, cfg]) => {
-                    const cnt = misiones.filter(m => m.reward_type === type && m.estado === "abierta").length;
-                    const typeLabel = type === "money" ? t.mapScreen.money : type === "time" ? t.mapScreen.time : t.mapScreen.study;
-                    return (
-                      <div key={type} onClick={() => { setFtype(type); setFbuild(null); push("feed"); }}
-                        className="tap" style={{ flex: 1, background: T.bg3,
-                          border: `1px solid ${T.ln}`, borderRadius: 12,
-                          padding: "8px 6px", cursor: "pointer", textAlign: "center" }}>
-                        <div style={{ fontSize: 17 }}>{cfg.icon}</div>
-                        <div style={{ fontSize: 17, fontWeight: 800, color: cfg.color,
-                          lineHeight: 1.1, marginTop: 2 }}>{cnt}</div>
-                        <div style={{ fontSize: 9, color: T.tx3, marginTop: 2 }}>
-                          {typeLabel}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+            {screen==="mapa" && missionsError && <ConnError onRetry={loadMisiones}/>}
+            {screen === "mapa" && !missionsError && (
+              <Explore me={me} profile={()=>navTo("perfil")} list={list} setList={setList} misiones={misiones} loading={mLoad} open={openMision} toggleLang={toggleLang}
+                selection={selection} select={select} filter={mapFilter} setFilter={setMapFilter}
+                browse={bid => {
+                  setSearch(""); setParticipation("all"); setFbuild(bid); setFtype(mapFilter || "all"); setFstatus(bid ? "abierta":"activas"); push("feed");
+                }}/>
             )}
 
             {/* ══════ FEED ══════ */}
@@ -1408,26 +1286,46 @@ export default function PuntoU() {
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <BackBtn onClick={back} />
                     <div>
-                      <div style={{ fontFamily: "'Playfair Display',serif", fontSize: 17, color: T.tx1 }}>
-                        {fbuild ? facultyLabel(fbuild) : t.feed.active}
+                      <div style={{ fontFamily: "'Georgia',serif", fontSize: 17, color: T.tx1 }}>
+                        {fbuild ? facultyLabel(fbuild) : t.missions}
                       </div>
-                      <div style={{ fontSize: 10, color: T.tx3 }}>
-                        {feedItems.length} {t.feed.available} · <span style={{ color: T.ok }}>{t.liveDot}</span>
+                      <div style={{ fontSize: 11.5, color: T.tx3 }}>
+                        <span role="status">{feedItems.length} {lang==="es" ? (feedItems.length===1?"resultado":"resultados") : (feedItems.length===1?"result":"results")}</span> · <span style={{ color: T.ok }}>{canUseSupabase ? t.liveDot : t.demoLabel}</span>
                       </div>
                     </div>
                   </div>
                   {fbuild && (
                     <button onClick={() => setFbuild(null)} style={{ background: "none", border: "none",
-                      color: T.tx2, fontSize: 10.5, textDecoration: "underline" }}>{t.seeAll}</button>
+                      color: T.tx2, fontSize: 12, textDecoration: "underline" }}>{t.seeAll}</button>
                   )}
                 </div>
 
+                <div className="feed-tools">
+                  <input type="search" className="mission-search" value={search}
+                    placeholder={lang==="es"?"Buscar misión, lugar o persona":"Search missions, places or people"}
+                    aria-label={lang==="es"?"Buscar misiones":"Search missions"}
+                    onChange={e=>setSearch(e.target.value)}/>
+                  <select aria-label={lang==="es"?"Mi participación":"My participation"} value={participation}
+                    onChange={e=>{
+                      const value = e.target.value;
+                      setParticipation(value);
+                      if (value==="accepted" && fstatus==="abierta") setFstatus("activas");
+                    }}>
+                    <option value="all">{lang==="es"?"Todas":"All"}</option>
+                    <option value="posted">{lang==="es"?"Publicadas por mí":"Posted by me"}</option>
+                    <option value="accepted">{lang==="es"?"Aceptadas por mí":"Accepted by me"}</option>
+                    <option value="pending">{lang==="es"?"Por calificar":"To review"}</option>
+                  </select>
+                  <button type="button" onClick={resetFeed} disabled={!filtered}>
+                    {lang==="es"?"Limpiar filtros":"Clear filters"}
+                  </button>
+                </div>
                 <div style={{ display: "flex", gap: 6, padding: "8px 13px 6px",
                   overflowX: "auto", flexShrink: 0 }}>
                   {[["all", t.feed.all, T.a1], ["money", t.feed.money, T.ok],
                     ["time", t.feed.timeFilter, T.warn], ["study", t.feed.studyFilter, rwGet(rw, "study").color]]
                     .map(([val, lbl, col]) => (
-                    <button key={val} onClick={() => setFtype(val)} style={{
+                    <button key={val} aria-pressed={ftype===val} onClick={() => setFtype(val)} style={{
                       flexShrink: 0, background: ftype === val ? `${col}18` : "transparent",
                       border: `1px solid ${ftype === val ? col : T.ln}`,
                       borderRadius: 20, padding: "5px 12px", color: ftype === val ? col : T.tx2,
@@ -1437,29 +1335,29 @@ export default function PuntoU() {
                   ))}
                 </div>
 
-                <div style={{ display: "flex", gap: 6, padding: "0 13px 8px",
+                {!pendingReviews && <div style={{ display: "flex", gap: 6, padding: "0 13px 8px",
                   overflowX: "auto", flexShrink: 0 }}>
                   {[["activas", t.feed.statusActive, T.ok], ["abierta", t.feed.statusOpen, T.a1],
                     ["en_curso", t.feed.statusProgress, T.warn], ["cerradas", t.feed.statusClosed, T.tx2]]
+                    .filter(([val])=>participation!=="accepted" || val!=="abierta")
                     .map(([val, lbl, col]) => (
-                    <button key={val} onClick={() => setFstatus(val)} style={{
+                    <button key={val} aria-pressed={fstatus===val} onClick={() => setFstatus(val)} style={{
                       flexShrink: 0, background: fstatus === val ? `${col}18` : "transparent",
                       border: `1px solid ${fstatus === val ? col : T.ln}`,
                       borderRadius: 20, padding: "5px 12px", color: fstatus === val ? col : T.tx2,
                       fontSize: 11, fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap",
                     }}>{lbl}</button>
                   ))}
-                </div>
+                </div>}
 
-                <div style={{ flex: 1, overflowY: "auto", padding: "0 12px 12px",
+                <div className="feed-grid" style={{ flex: 1, overflowY: "auto", padding: "0 12px 12px",
                   display: "flex", flexDirection: "column", gap: 8 }}>
                   {mLoad ? <Spin /> : feedItems.length === 0 ? (
                     <div style={{ textAlign: "center", padding: "48px 20px", color: T.tx2 }}>
-                      <div style={{ fontSize: 36, marginBottom: 10 }}>🔍</div>
-                      <div style={{ fontWeight: 600 }}>{t.feed.emptyTitle}</div>
-                      <div style={{ fontSize: 11, color: T.tx3, marginTop: 5 }}>
-                        {t.feed.emptyBody}
-                      </div>
+                      <div style={{ fontSize: 36, marginBottom: 10 }}><Icon name="focus"/></div>
+                      <div style={{ fontWeight: 600 }}>{pendingReviews && !query && !fbuild && ftype==="all"
+                        ? (lang==="es"?"No tienes misiones por calificar":"No missions left to review")
+                        : t.feed.emptyTitle}</div>
                     </div>
                   ) : feedItems.map(m => (
                     <QuestCard key={m.id} m={m} onClick={() => openMision(m)} />
@@ -1474,10 +1372,10 @@ export default function PuntoU() {
                 <div style={{ padding: "8px 14px 10px", flexShrink: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                     <div>
-                      <div style={{ fontFamily: "'Playfair Display',serif",
+                      <div style={{ fontFamily: "'Georgia',serif",
                         fontSize: 25, color: T.tx1, lineHeight: 1 }}>{t.social.title}</div>
-                      <div style={{ fontSize: 10.5, color: T.tx3, marginTop: 4 }}>
-                        {publicUsers.length} {t.social.people} · {feedItems.length} {t.social.activeMissions}
+                      <div style={{ fontSize: 12, color: T.tx3, marginTop: 4 }}>
+                        {publicUsers.length} {publicUsers.length === 1 ? (lang === "es" ? "perfil" : "profile") : t.social.people} · {feedItems.length} {t.social.activeMissions}
                       </div>
                     </div>
                     <Btn sz="sm" onClick={() => navTo("nueva")}>{t.addMission}</Btn>
@@ -1518,7 +1416,7 @@ export default function PuntoU() {
                     <>
                       {mLoad ? <Spin /> : feedItems.length === 0 ? (
                         <div style={{ textAlign: "center", padding: "44px 20px", color: T.tx2 }}>
-                          <div style={{ fontSize: 36, marginBottom: 10 }}>📋</div>
+                          <div style={{ fontSize: 36, marginBottom: 10 }}><Icon name="feed"/></div>
                           <div style={{ fontWeight: 700 }}>{t.feed.emptyTitle}</div>
                           <div style={{ fontSize: 11, color: T.tx3, marginTop: 5 }}>{t.feed.emptyBody}</div>
                         </div>
@@ -1530,7 +1428,7 @@ export default function PuntoU() {
                     <>
                       {usersLoad ? <Spin /> : publicUsers.length === 0 ? (
                         <div style={{ textAlign: "center", padding: "44px 20px", color: T.tx2 }}>
-                          <div style={{ fontSize: 36, marginBottom: 10 }}>👥</div>
+                          <div style={{ fontSize: 36, marginBottom: 10 }}><Icon name="social"/></div>
                           <div style={{ fontWeight: 700 }}>{t.social.noPeople}</div>
                           <div style={{ fontSize: 11, color: T.tx3, marginTop: 5 }}>{t.social.noPeopleHint}</div>
                         </div>
@@ -1544,10 +1442,10 @@ export default function PuntoU() {
                             <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                               <div style={{ fontSize: 14, color: T.tx1, fontWeight: 800,
                                 overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{u.nombre}</div>
-                              {u.rating > 0 && <span style={{ fontSize: 10, color: T.gold }}>★ {u.rating}</span>}
+                              {u.rating > 0 && <span style={{ fontSize: 11.5, color: T.gold }}>★ {u.rating}</span>}
                             </div>
                             <div style={{ fontSize: 11, color: T.tx3, marginTop: 2 }}>
-                              {facultyLabelFromText(u.facultad)} · {maskMatricula(u.matricula, t.profile.noMatricula)}
+                              {facultyLabelFromText(u.facultad)} · {yearLabel(u.anio)}
                             </div>
                             <div style={{ fontSize: 11.5, color: T.tx2, marginTop: 4,
                               overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -1558,11 +1456,11 @@ export default function PuntoU() {
                             <button onClick={() => openChat(u)} style={{
                               background: `${T.a1}18`, color: T.a1, border: `1px solid ${T.a1}35`,
                               borderRadius: 10, width: 38, height: 32, fontSize: 15,
-                            }}>💬</button>
+                            }}><Icon name="chat"/></button>
                             <button onClick={() => openPerfil(u.id)} style={{
                               background: T.bg3, color: T.tx2, border: `1px solid ${T.ln}`,
                               borderRadius: 10, width: 38, height: 32, fontSize: 15,
-                            }}>👤</button>
+                            }}><Icon name="perfil"/></button>
                           </div>
                         </div>
                       ))}
@@ -1574,7 +1472,7 @@ export default function PuntoU() {
 
             {/* ══════ DETALLE ══════ */}
             {screen === "detalle" && selMision && (() => {
-              const m = localizeMission(selMision);
+              const m = localizeMission({...misiones.find(row=>row.id===selMision.id)||selMision,user_rating:currentRating(selMision)});
               const cfg = rwGet(rw, m.reward_type);
               const building = m.es_linea ? t.online : (facultyLabelFromText(m.edificio) || m.edificio);
               return (
@@ -1582,9 +1480,9 @@ export default function PuntoU() {
                   <div style={{ padding: "8px 14px 0",
                     display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
                     <BackBtn onClick={back} />
-                    <div style={{ fontFamily: "'Playfair Display',serif",
+                    <div style={{ fontFamily: "'Georgia',serif",
                       fontSize: 16, color: T.tx1, flex: 1 }}>{t.detail.title}</div>
-                    <Chip icon={cfg.icon} label={cfg.label(m.reward)} color={cfg.color} />
+                    <Chip icon={<Icon name={m.reward_type} size={15}/>} label={cfg.label(m.reward)} color={cfg.color} />
                   </div>
 
                   <div style={{ padding: "10px 14px 24px",
@@ -1597,7 +1495,7 @@ export default function PuntoU() {
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 5, marginBottom: 8 }}>
                         <Chip label={statusOf(m.estado).label} color={statusOf(m.estado).color} />
                         <Chip label={building} color={T.a1} />
-                        <Chip icon="U" label={`${uPointsForMission(m)} U Points`} color={T.gold} />
+                        <Chip label={`${uPointsForMission(m)} U Points`} color={T.gold} />
                         {m.salon && !m.es_linea && <Chip label={m.salon} color={T.tx2} />}
                         {m.es_linea && <Chip label={t.online} color={rwGet(rw, "study").color} />}
                       </div>
@@ -1612,7 +1510,7 @@ export default function PuntoU() {
                           {m.descripcion}
                         </div>
                       )}
-                      <div style={{ fontSize: 10, color: T.tx3, marginTop: 8 }}>
+                      <div style={{ fontSize: 11.5, color: T.tx3, marginTop: 8 }}>
                         {t.detail.published} {ago(m.created_at)}
                         {m.accepted_by_nombre ? ` · ${t.detail.acceptedBy} ${m.accepted_by_nombre}` : ""}
                       </div>
@@ -1631,7 +1529,7 @@ export default function PuntoU() {
                         </div>
                         <div style={{ display: "flex", alignItems: "center", gap: 5, marginTop: 2 }}>
                           <StarsRow v={m.user_rating || 0} size={11} />
-                          <span style={{ fontSize: 10, color: T.tx3 }}>
+                          <span style={{ fontSize: 11.5, color: T.tx3 }}>
                             {m.user_rating > 0 ? m.user_rating : t.new}
                           </span>
                         </div>
@@ -1641,14 +1539,36 @@ export default function PuntoU() {
 
                     <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
                       {m.user_id !== me.id && m.estado === "abierta" && (
-                        <Btn onClick={aceptarMision} sz="lg" sx={{ width: "100%" }}>{t.detail.accept}</Btn>
+                        <Btn disabled={acting} onClick={()=>changeMission("accept")} sz="lg" sx={{ width: "100%" }}>{t.detail.accept}</Btn>
                       )}
-                      {m.estado === "en_curso" && (m.user_id === me.id || m.accepted_by === me.id) && (
-                        <Btn v="success" onClick={completarMision} sz="lg" sx={{ width: "100%" }}>{t.detail.complete}</Btn>
+                      {m.estado==="en_curso" && m.user_id===me.id && <p className="confirmation">
+                        {lang==="es"?"Confirma cuando hayas recibido la ayuda y entregado lo acordado":"Confirm once you have received help and provided the agreed reward"} · {cfg.label(m.reward)}
+                      </p>}
+                      {m.estado==="en_curso" && m.accepted_by && [m.user_id,m.accepted_by].includes(me.id) &&
+                        <Btn v="ghost" onClick={async()=>{
+                          try {
+                            const id=m.user_id===me.id?m.accepted_by:m.user_id;
+                            const [person]=await db.get("usuarios",`id=eq.${id}`);
+                            if (person) openChat(person);
+                            else toast$(t.toast.noConn,"err");
+                          } catch {toast$(t.toast.noConn,"err");}
+                        }}>
+                          <Icon name="chat" size={18}/>{lang==="es"?"Escribir a ":"Message "}{m.user_id===me.id?m.accepted_by_nombre:m.user_nombre}
+                        </Btn>}
+                      {m.estado==="en_curso" && m.accepted_by===me.id && <p className="confirmation">
+                        {lang==="es"?"Cuando termines, avisa por chat. Quien publicó la misión confirma la entrega y recibes los puntos.":"When you finish, send a message. You earn points when the person who posted confirms the work."}
+                      </p>}
+                      {m.estado === "en_curso" && m.user_id === me.id && m.accepted_by && (
+                        <Btn v="success" disabled={acting} onClick={()=>changeMission("complete")} sz="lg" sx={{ width: "100%" }}>{t.detail.complete}</Btn>
                       )}
                       {m.user_id === me.id && ["abierta", "en_curso"].includes(m.estado) && (
-                        <Btn v="ghost" onClick={cancelarMision} sz="lg" sx={{ width: "100%" }}>{t.detail.cancel}</Btn>
+                        <Btn v="ghost" disabled={acting} onClick={()=>changeMission("cancel")} sz="lg" sx={{ width: "100%" }}>{t.detail.cancel}</Btn>
                       )}
+                      {reviewTarget(m) && (reviewed.includes(m.id)
+                        ? <p className="confirmation">{lang==="es"?"Ya calificaste esta misión.":"You reviewed this mission."}</p>
+                        : <Btn onClick={()=>{setCalStars(0);setCalText("");push("calificar")}}>
+                            {lang==="es"?"Calificar a ":"Review "}{m.user_id===me.id?m.accepted_by_nombre:m.user_nombre}
+                          </Btn>)}
                       {["completada", "cancelada"].includes(m.estado) && (
                         <Btn v={m.estado === "completada" ? "success" : "ghost"} disabled sz="lg" sx={{ width: "100%" }}>
                           {m.estado === "completada" ? t.detail.completed : t.detail.canceled}
@@ -1660,8 +1580,8 @@ export default function PuntoU() {
                       borderRadius: 16, padding: 13 }}>
                       <div style={{ fontSize: 12, fontWeight: 700, color: T.tx1,
                         marginBottom: 10, display: "flex", alignItems: "center", gap: 6 }}>
-                        💬 {t.detail.comments} ({cmts.length})
-                        <span style={{ fontSize: 9, color: T.ok, fontWeight: 400 }}>{t.liveDot}</span>
+                        {t.detail.comments} ({cmts.length})
+                        <span style={{ fontSize: 11, color: T.ok, fontWeight: 400 }}>{canUseSupabase ? t.liveDot : t.demoLabel}</span>
                       </div>
 
                       <div style={{ maxHeight: 190, overflowY: "auto",
@@ -1676,9 +1596,9 @@ export default function PuntoU() {
                               padding: "7px 11px" }}>
                               <div style={{ display: "flex",
                                 justifyContent: "space-between", marginBottom: 2 }}>
-                                <span style={{ fontSize: 10.5, fontWeight: 700,
+                                <span style={{ fontSize: 12, fontWeight: 700,
                                   color: c.user_id === me.id ? T.ok : T.tx1 }}>{c.user_nombre}</span>
-                                <span style={{ fontSize: 9, color: T.tx3 }}>{ago(c.created_at)}</span>
+                                <span style={{ fontSize: 11, color: T.tx3 }}>{ago(c.created_at)}</span>
                               </div>
                               <div style={{ fontSize: 12, color: T.tx2, lineHeight: 1.5 }}>
                                 {c.texto}
@@ -1715,49 +1635,52 @@ export default function PuntoU() {
                 <div style={{ padding: "8px 14px 10px",
                   display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
                   <BackBtn onClick={back} />
-                  <div style={{ fontFamily: "'Playfair Display',serif",
-                    fontSize: 19, color: T.tx1 }}>{t.newMissionScreen.title}</div>
+                  <div style={{ fontFamily: "'Georgia',serif",
+                    fontSize: 24, color: T.tx1 }}>{t.newMissionScreen.title}</div>
                 </div>
 
-                <div style={{ padding: "0 14px 28px",
+                <div className="mission-form" style={{ padding: "0 14px 28px",
                   display: "flex", flexDirection: "column", gap: 13 }}>
                   <Field label={t.newMissionScreen.titleField} req value={nTitulo}
                     onChange={e => setNTitulo(e.target.value)} placeholder={t.newMissionScreen.titlePlaceholder} />
 
                   <div style={{ display: "flex", gap: 10 }}>
                     <div style={{ flex: 1 }}>
-                      <Field label={t.newMissionScreen.reward} req type="number" value={nReward}
-                        onChange={e => setNReward(e.target.value)} placeholder="50" />
+                      <Field label={nType==="money"?(lang==="es"?"Monto en MXN":"Amount in MXN"):(lang==="es"?"Horas que ofreces":"Hours you offer")} req type="number" min={nType==="money"?1:0.25} max={nType==="money"?5000:8} step={nType==="money"?0.01:0.25} inputMode="decimal" value={nReward}
+                        onChange={e => setNReward(e.target.value)} placeholder={nType==="money"?"50":"1"} />
                     </div>
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: .8,
+                      <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: .8,
                         color: T.tx3, textTransform: "uppercase", marginBottom: 6 }}>{t.newMissionScreen.type}</div>
                       <div style={{ display: "flex", gap: 5 }}>
                         {Object.entries(rw).map(([rtype, cfg]) => (
-                          <button key={rtype} onClick={() => setNType(rtype)} className="tap" style={{
-                            flex: 1, background: nType === rtype ? cfg.glow : T.bg3,
+                          <button key={rtype} aria-label={t.mapScreen[rtype]} aria-pressed={nType === rtype} onClick={() => {if(rtype!==nType)setNReward("");setNType(rtype)}} className="tap" style={{
+                            flex: 1, color: cfg.color, background: nType === rtype ? cfg.glow : T.bg3,
                             border: `2px solid ${nType === rtype ? cfg.color : T.ln}`,
-                            borderRadius: 10, padding: "8px 0", fontSize: 19,
+                            borderRadius: 10, padding: "7px 0", fontSize: 19,
                             transition: "all .14s",
-                          }}>{cfg.icon}</button>
+                          }}><Icon name={rtype}/><span style={{display:"block",fontSize:10,fontWeight:700}}>{t.mapScreen[rtype]}</span></button>
                         ))}
                       </div>
                     </div>
                   </div>
 
-                  {nReward && (
-                    <div style={{ background: rwGet(rw, nType).glow, border: `1px solid ${rwGet(rw, nType).color}40`,
-                      borderRadius: 11, padding: "9px 13px", fontSize: 13, fontWeight: 700,
-                      color: rwGet(rw, nType).color }}>
-                      {rwGet(rw, nType).icon} {t.newMissionScreen.rewardPreview} {rwGet(rw, nType).label(nReward)}
-                    </div>
-                  )}
-
+                  <div className="reward-info">
+                    {nReward && !cleanReward(nReward,nType) && <p role="alert">
+                      {nType==="money"?(lang==="es"?"Usa de 1 a 5000 MXN, con hasta dos decimales.":"Enter 1 to 5000 MXN with up to two decimals."):
+                       (lang==="es"?"De 0.25 a 8 horas en incrementos de 15 minutos.":"Enter 0.25 to 8 hours in 15-minute steps.")}
+                    </p>}
+                    <strong>{lang==="es"?"Tú ofreces":"You offer"} · {cleanReward(nReward,nType)?rwGet(rw,nType).label(Number(nReward)):t.mapScreen[nType]}</strong>
+                    <p>{nType==="money"?(lang==="es"?"Acuerden el pago por chat. Punto U no cobra ni transfiere dinero.":"Arrange payment in chat. Punto U does not collect or transfer money."):
+                    nType==="time"?(lang==="es"?"Devuelves el favor con tu tiempo. Acuerden la tarea y el horario por chat.":"Return the favor with your time. Agree on the task and schedule in chat."):
+                    (lang==="es"?"Ofreces una tutoría a quien te ayude. Indica el tema en la descripción.":"Offer tutoring to your helper. Include the topic in the description.")}</p>
+                    <small>{lang==="es"?"Al confirmar la entrega, quien ayuda gana 10 puntos de participación.":"Your helper earns 10 participation points when you confirm completion."}</small>
+                  </div>
                   <div style={{ background: T.bg2, border: `1px solid ${T.ln}`,
                     borderRadius: 16, padding: 13 }}>
-                    <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: .8,
+                    <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: .8,
                       color: T.tx3, textTransform: "uppercase", marginBottom: 10 }}>
-                      {t.newMissionScreen.location} <span style={{ fontWeight: 400, color: T.tx3, fontSize: 9 }}>{t.optional}</span>
+                      {t.newMissionScreen.location}
                     </div>
                     <Toggle on={nLinea} onClick={() => setNLinea(p => !p)} label={t.newMissionScreen.onlineToggle} />
                     {!nLinea && (
@@ -1765,12 +1688,9 @@ export default function PuntoU() {
                         <div style={{ height: 10 }} />
                         <div style={{ fontSize: 9.5, color: T.tx3, fontWeight: 700,
                           letterSpacing: .5, marginBottom: 6 }}>{t.newMissionScreen.faculty}</div>
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginBottom: 10 }}>
-                          {FACULTADES.map(f => (
-                            <FacPill key={f.id} id={f.id} label={facultyLabel(f.id)} active={nBuild === f.id}
-                              cnt={0} onClick={() => setNBuild(f.id)} />
-                          ))}
-                        </div>
+                        <select aria-label={t.newMissionScreen.faculty} value={nBuild} onChange={e=>setNBuild(e.target.value)}>
+                          {FACULTADES.map(f=><option key={f.id} value={f.id}>{facultyLabel(f.id)}</option>)}
+                        </select>
                         <Field label={t.newMissionScreen.room} value={nSalon}
                           onChange={e => setNSalon(e.target.value)}
                           placeholder={t.newMissionScreen.roomPlaceholder} style={{ background: T.bg3 }} />
@@ -1784,10 +1704,10 @@ export default function PuntoU() {
 
                   <ImagePick label={t.newMissionScreen.image} value={nImage} onChange={setNImage} />
 
-                  <Btn onClick={publicar} disabled={!nTitulo.trim() || !nReward || publishing}
+                  <Btn onClick={publicar} disabled={!cleanText(nTitulo,90) || !cleanReward(nReward,nType) || publishing}
                     sz="lg" sx={{ width: "100%" }}>
                     {publishing ? t.newMissionScreen.publishing :
-                      nTitulo.trim() && nReward ? t.newMissionScreen.publish : t.newMissionScreen.incomplete}
+                      cleanText(nTitulo,90) && cleanReward(nReward,nType) ? t.newMissionScreen.publish : t.newMissionScreen.incomplete}
                   </Btn>
                 </div>
               </div>
@@ -1808,43 +1728,40 @@ export default function PuntoU() {
                       {u && !isMe && (
                         <div style={{ display: "flex", gap: 7 }}>
                           <Btn v="ghost" sz="sm" onClick={() => openChat(u)}>{t.profile.chatBtn}</Btn>
-                          <Btn sz="sm" onClick={() => { setCalStars(0); setCalText(""); setCalTipo(t.rate.asRequester); push("calificar"); }}>
-                            {t.profile.rate}
-                          </Btn>
                         </div>
                       )}
                     </div>
                     {!u ? <Spin /> : (
                       <div style={{ display: "flex", flexDirection: "column",
                         alignItems: "center", gap: 7 }}>
-                        <Av name={u.nombre} size={68} color={isMe ? T.ok : undefined} src={u.photo_url} />
-                        <div style={{ fontFamily: "'Playfair Display',serif",
+                        <Av name={u.nombre} size={68} src={u.photo_url} />
+                        <div style={{ fontFamily: "'Georgia',serif",
                           fontSize: 23, color: T.tx1, letterSpacing: -.5, lineHeight: 1.1 }}>
                           {u.nombre}
                         </div>
                         <div style={{ fontSize: 11.5, color: T.a1, fontWeight: 600 }}>
                           {facultyLabelFromText(u.facultad)} · {yearLabel(u.anio)}
                         </div>
-                        <Chip icon="✓" label={`${t.profile.matricula} ${maskMatricula(u.matricula, t.profile.noMatricula)}`} color={T.ok} />
+                        <Chip label={canUseSupabase ? (lang==="es"?"Correo UANL confirmado":"UANL email confirmed") : t.demoLabel} color={T.ok} />
                         {u.total_reviews > 0 ? (
                           <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
                             <StarsRow v={u.rating} size={14} />
                             <span style={{ fontSize: 17, fontWeight: 800, color: T.gold }}>
                               {u.rating}
                             </span>
-                            <span style={{ fontSize: 10, color: T.tx3 }}>({u.total_reviews})</span>
+                            <span style={{ fontSize: 11.5, color: T.tx3 }}>({u.total_reviews})</span>
                           </div>
                         ) : (
                           <div style={{ fontSize: 11, color: T.tx3 }}>{t.profile.noReviews}</div>
                         )}
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, justifyContent: "center" }}>
-                          <Chip icon="U" label={`${uPointEquiv(u.u_points).points} U Points`} color={T.gold} />
+                          <Chip label={`${uPointEquiv(u.u_points).points} U Points`} color={T.gold} />
                           {u.social_status && <Chip label={u.social_status} color={T.a1} />}
                         </div>
                         {isMe && (
                           <div style={{ display: "flex", gap: 7, marginTop: 3 }}>
                             <Btn sz="sm" onClick={() => push("wallet")}>{t.wallet.title}</Btn>
-                            <Btn v="ghost" sz="sm" onClick={salir}>{t.profile.switchProfile}</Btn>
+                            <Btn v="ghost" sz="sm" onClick={salir}>{canUseSupabase?(lang==="es"?"Cerrar sesión":"Sign out"):t.profile.switchProfile}</Btn>
                           </div>
                         )}
                       </div>
@@ -1887,7 +1804,7 @@ export default function PuntoU() {
                               <button onClick={() => { setStatusText(u.social_status || ""); setEditStatus(true); }}
                                 style={{ background: "none", border: `1px solid ${T.ln}`,
                                   borderRadius: 7, padding: "3px 8px", color: T.tx3,
-                                  fontSize: 10, flexShrink: 0 }}>{t.profile.edit}</button>
+                                  fontSize: 11.5, flexShrink: 0 }}>{t.profile.edit}</button>
                             )}
                           </div>
                         )}
@@ -1914,7 +1831,7 @@ export default function PuntoU() {
                               <button onClick={() => { setBioText(u.bio); setEditBio(true); }}
                                 style={{ background: "none", border: `1px solid ${T.ln}`,
                                   borderRadius: 7, padding: "3px 8px", color: T.tx3,
-                                  fontSize: 10, flexShrink: 0 }}>✏️</button>
+                                  fontSize: 11.5, flexShrink: 0 }}><Icon name="edit"/></button>
                             )}
                           </div>
                         )}
@@ -1923,29 +1840,29 @@ export default function PuntoU() {
                       {/* Stats */}
                       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 7 }}>
                         {[
-                          ["🗺️", t.profile.posted, u.quests_posted || 0, T.a1],
-                          ["✅", t.profile.done, u.quests_done || 0, T.ok],
-                          ["📅", t.profile.since, new Date(u.created_at).toLocaleDateString(lang === "en" ? "en-US" : "es-MX",
+                          ["mapa", t.profile.posted, u.quests_posted || 0, T.a1],
+                          ["check", t.profile.done, u.quests_done || 0, T.ok],
+                          ["calendar", t.profile.since, new Date(u.created_at).toLocaleDateString(lang === "en" ? "en-US" : "es-MX",
                             { month: "short", year: "2-digit" }), T.gold],
                         ].map(([ic, lb, val, col]) => (
                           <div key={lb} style={{ background: T.bg2, border: `1px solid ${T.ln}`,
                             borderRadius: 13, padding: "10px 6px", textAlign: "center" }}>
-                            <div style={{ fontSize: 18, marginBottom: 3 }}>{ic}</div>
+                            <div style={{ fontSize: 18, marginBottom: 3 }}><Icon name={ic} size={18}/></div>
                             <div style={{ fontSize: typeof val === "number" ? 19 : 11,
                               fontWeight: 800, color: col, lineHeight: 1 }}>{val}</div>
-                            <div style={{ fontSize: 9, color: T.tx3, marginTop: 3 }}>{lb}</div>
+                            <div style={{ fontSize: 11, color: T.tx3, marginTop: 3 }}>{lb}</div>
                           </div>
                         ))}
                       </div>
 
                       {/* Reseñas */}
-                      <div style={{ fontFamily: "'Playfair Display',serif",
+                      <div style={{ fontFamily: "'Georgia',serif",
                         fontSize: 16, color: T.tx1, marginBottom: 2 }}>{t.profile.reviews}</div>
                       {!u.resenas?.length ? (
                         <div style={{ background: T.bg2, border: `1px solid ${T.ln}`,
                           borderRadius: 14, padding: 24, textAlign: "center",
                           color: T.tx3, fontSize: 12 }}>{t.profile.noReviewsYet}</div>
-                      ) : u.resenas.slice().reverse().map(r => (
+                      ) : u.resenas.map(r => (
                         <div key={r.id} style={{ background: T.bg2, border: `1px solid ${T.ln}`,
                           borderRadius: 14, padding: 12, marginBottom: 5 }}>
                           <div style={{ display: "flex", alignItems: "center",
@@ -1960,14 +1877,16 @@ export default function PuntoU() {
                               <div style={{ display: "flex", alignItems: "center",
                                 gap: 5, marginTop: 2 }}>
                                 <StarsRow v={r.estrellas} size={11} />
-                                <span style={{ fontSize: 9, background: T.bg3, color: T.tx3,
+                                <span style={{ fontSize: 11, background: T.bg3, color: T.tx3,
                                   border: `1px solid ${T.ln}`, borderRadius: 5,
                                   padding: "1px 6px" }}>{rateTipoLabel(r.tipo)}</span>
                               </div>
                             </div>
                           </div>
-                          <div style={{ fontSize: 12, color: T.tx2,
-                            lineHeight: 1.65, paddingLeft: 37 }}>{r.texto}</div>
+                          <div className="review-body">
+                            <small>{lang==="es"?"Misión completada":"Completed mission"} · {localizeMission(misiones.find(m=>m.id===r.mision_id)||{}).titulo}</small>
+                            <p>{r.texto}</p>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1983,42 +1902,22 @@ export default function PuntoU() {
                   display: "flex", alignItems: "center", gap: 8 }}>
                   <BackBtn onClick={back} />
                   <div>
-                    <div style={{ fontFamily: "'Playfair Display',serif",
+                    <div style={{ fontFamily: "'Georgia',serif",
                       fontSize: 22, color: T.tx1, lineHeight: 1 }}>{t.wallet.title}</div>
-                    <div style={{ fontSize: 10.5, color: T.tx3, marginTop: 3 }}>{t.wallet.subtitle}</div>
+                    <div style={{ fontSize: 12, color: T.tx3, marginTop: 3 }}>{t.wallet.subtitle}</div>
                   </div>
                 </div>
 
                 <div style={{ padding: "0 14px 28px", display: "flex", flexDirection: "column", gap: 12 }}>
                   <div style={{ background: `linear-gradient(145deg,${T.gold}22,${T.bg2} 55%)`,
                     border: `1px solid ${T.gold}40`, borderRadius: 18, padding: 18 }}>
-                    <div style={{ fontSize: 10, color: T.gold, fontWeight: 900,
+                    <div style={{ fontSize: 11.5, color: T.gold, fontWeight: 900,
                       letterSpacing: 1, textTransform: "uppercase" }}>{t.wallet.balance}</div>
                     <div style={{ fontSize: 48, color: T.tx1, fontWeight: 900,
                       lineHeight: 1, marginTop: 8 }}>U {wallet.points}</div>
-                    <div style={{ fontSize: 12, color: T.tx2, marginTop: 10, lineHeight: 1.6 }}>
-                      {t.wallet.equiv.replace("{mxn}", wallet.mxn).replace("{min}", wallet.min)}
-                    </div>
                   </div>
-
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                    <div style={{ background: T.bg2, border: `1px solid ${T.ln}`,
-                      borderRadius: 14, padding: 12 }}>
-                      <div style={{ fontSize: 20 }}>💸</div>
-                      <div style={{ color: T.ok, fontWeight: 900, fontSize: 20, marginTop: 4 }}>${wallet.mxn}</div>
-                      <div style={{ fontSize: 10, color: T.tx3 }}>{t.wallet.moneyValue}</div>
-                    </div>
-                    <div style={{ background: T.bg2, border: `1px solid ${T.ln}`,
-                      borderRadius: 14, padding: 12 }}>
-                      <div style={{ fontSize: 20 }}>⏱</div>
-                      <div style={{ color: T.warn, fontWeight: 900, fontSize: 20, marginTop: 4 }}>{wallet.min} min</div>
-                      <div style={{ fontSize: 10, color: T.tx3 }}>{t.wallet.timeValue}</div>
-                    </div>
-                  </div>
-
-                  <div style={{ background: T.bg2, border: `1px solid ${T.ln}`,
-                    borderRadius: 16, padding: 13 }}>
-                    <div style={{ fontSize: 13, fontWeight: 900, color: T.tx1, marginBottom: 7 }}>
+                  <div style={{padding:12}}>
+                    <div style={{fontSize:14,fontWeight:800,marginBottom:6}}>
                       {t.wallet.howTitle}
                     </div>
                     <div style={{ fontSize: 12, color: T.tx2, lineHeight: 1.7 }}>
@@ -2026,7 +1925,7 @@ export default function PuntoU() {
                     </div>
                   </div>
 
-                  <div style={{ fontFamily: "'Playfair Display',serif",
+                  <div style={{ fontFamily: "'Georgia',serif",
                     fontSize: 17, color: T.tx1 }}>{t.wallet.history}</div>
                   {myCompleted.length === 0 ? (
                     <div style={{ background: T.bg2, border: `1px solid ${T.ln}`,
@@ -2043,9 +1942,9 @@ export default function PuntoU() {
                           overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {localizeMission(m).titulo}
                         </div>
-                        <div style={{ fontSize: 10, color: T.tx3, marginTop: 2 }}>{ago(m.completed_at || m.created_at)}</div>
+                        <div style={{ fontSize: 11.5, color: T.tx3, marginTop: 2 }}>{ago(m.completed_at || m.created_at)}</div>
                       </div>
-                      <div style={{ color: T.gold, fontWeight: 900 }}>+{uPointsForMission(m)}</div>
+                      <div style={{ color: T.gold, fontWeight: 900 }}>+{m.u_points ?? uPointsForMission(m)}</div>
                     </div>
                   ))}
                 </div>
@@ -2053,30 +1952,26 @@ export default function PuntoU() {
             )}
 
             {/* ══════ CALIFICAR ══════ */}
-            {screen === "calificar" && perfilData && (
+            {screen === "calificar" && reviewTarget(selMision) && (
               <div style={{ ...ss, animation: "slideIn .3s ease", overflowY: "auto" }}>
                 <div style={{ padding: "8px 14px 12px",
                   display: "flex", alignItems: "center", gap: 8 }}>
                   <BackBtn onClick={back} />
-                  <div style={{ fontFamily: "'Playfair Display',serif",
+                  <div style={{ fontFamily: "'Georgia',serif",
                     fontSize: 19, color: T.tx1 }}>{t.rate.title}</div>
                 </div>
                 <div style={{ padding: "0 14px 28px",
                   display: "flex", flexDirection: "column", gap: 12 }}>
                   <div style={{ background: T.bg2, border: `1px solid ${T.ln}`,
                     borderRadius: 16, padding: 13, display: "flex", alignItems: "center", gap: 11 }}>
-                    <Av name={perfilData.nombre} size={48} />
-                    <div>
-                      <div style={{ fontSize: 15, fontWeight: 700, color: T.tx1 }}>
-                        {perfilData.nombre}
-                      </div>
-                      <div style={{ fontSize: 11, color: T.tx2 }}>{facultyLabelFromText(perfilData.facultad)}</div>
+                    <div><strong>{selMision.user_id===me.id?selMision.accepted_by_nombre:selMision.user_nombre}</strong>
+                      <p className="review-context">{localizeMission(selMision).titulo} · {selMision.user_id===me.id?t.rate.helper:t.rate.requester}</p>
                     </div>
                   </div>
 
                   <div style={{ background: T.bg2, border: `1px solid ${T.ln}`,
                     borderRadius: 16, padding: 14 }}>
-                    <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: .8,
+                    <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: .8,
                       color: T.tx3, textTransform: "uppercase", marginBottom: 12 }}>{t.rate.rating}</div>
                     <div style={{ display: "flex", justifyContent: "center", gap: 8, marginBottom: 8 }}>
                       <StarsRow v={calStars} size={36} editable onChange={setCalStars} />
@@ -2088,25 +1983,7 @@ export default function PuntoU() {
                     )}
                   </div>
 
-                  <div style={{ background: T.bg2, border: `1px solid ${T.ln}`,
-                    borderRadius: 16, padding: 13 }}>
-                    <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: .8,
-                      color: T.tx3, textTransform: "uppercase", marginBottom: 9 }}>{t.rate.role}</div>
-                    <div style={{ display: "flex", gap: 7 }}>
-                      {[t.rate.asRequester, t.rate.asHelper].map(r => (
-                        <button key={r} onClick={() => setCalTipo(r)} style={{
-                          flex: 1, background: calTipo === r ? `${T.a1}18` : T.bg3,
-                          border: `2px solid ${calTipo === r ? T.a1 : T.ln}`,
-                          borderRadius: 11, padding: "9px 4px", fontSize: 11, fontWeight: 600,
-                          color: calTipo === r ? T.a1 : T.tx2, transition: "all .13s",
-                        }}>
-                          {r === t.rate.asRequester ? t.rate.requester : t.rate.helper}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <TArea label={t.rate.comment} value={calText}
+                  <TArea maxLength={450} label={t.rate.comment} value={calText}
                     onChange={e => setCalText(e.target.value)}
                     placeholder={t.rate.commentPlaceholder} rows={4} />
 
@@ -2121,17 +1998,17 @@ export default function PuntoU() {
             {screen === "chatlist" && (
               <div style={{ ...ss, animation: "fadeUp .3s ease" }}>
                 <div style={{ padding: "8px 14px 12px", flexShrink: 0 }}>
-                  <div style={{ fontFamily: "'Playfair Display',serif",
+                  <div style={{ fontFamily: "'Georgia',serif",
                     fontSize: 25, color: T.tx1 }}>{t.chat.title}</div>
-                  <div style={{ fontSize: 10.5, color: T.tx3, marginTop: 2 }}>
-                    {t.chat.subtitle} · <span style={{ color: T.ok }}>{t.liveActive}</span>
+                  <div style={{ fontSize: 12, color: T.tx3, marginTop: 2 }}>
+                    {t.chat.subtitle} · <span style={{ color: T.ok }}>{canUseSupabase ? t.liveActive : t.demoLabel}</span>
                   </div>
                 </div>
                 <div style={{ flex: 1, overflowY: "auto",
                   padding: "0 13px 14px", display: "flex", flexDirection: "column", gap: 7 }}>
                   {chatLoad ? <Spin /> : chatUsers.length === 0 ? (
                     <div style={{ textAlign: "center", padding: "48px 20px", color: T.tx2 }}>
-                      <div style={{ fontSize: 38, marginBottom: 10 }}>💬</div>
+                      <div style={{ fontSize: 38, marginBottom: 10 }}><Icon name="chat"/></div>
                       <div style={{ fontWeight: 600 }}>{t.chat.emptyTitle}</div>
                       <div style={{ fontSize: 11, color: T.tx3, marginTop: 5 }}>
                         {t.chat.emptyBody}
@@ -2149,7 +2026,7 @@ export default function PuntoU() {
                       <Av name={u.nombre} size={44} src={u.photo_url} />
                       <div style={{ flex: 1 }}>
                         <div style={{ fontSize: 14, fontWeight: 700, color: T.tx1 }}>{u.nombre}</div>
-                        <div style={{ fontSize: 11, color: T.tx3 }}>{facultyLabelFromText(u.facultad)} · {maskMatricula(u.matricula, t.profile.noMatricula)}</div>
+                        <div style={{ fontSize: 11, color: T.tx3 }}>{facultyLabelFromText(u.facultad)} · {yearLabel(u.anio)}</div>
                       </div>
                       <span style={{ color: T.a1, fontSize: 20 }}>›</span>
                     </div>
@@ -2170,7 +2047,7 @@ export default function PuntoU() {
                     <div style={{ fontSize: 14, fontWeight: 700, color: T.tx1 }}>
                       {chatWith.nombre}
                     </div>
-                    <div style={{ fontSize: 10, color: T.ok }}>{t.chat.online}</div>
+                    <div style={{ fontSize: 11.5, color: T.ok }}>{t.chat.online}</div>
                   </div>
                   <Btn v="ghost" sz="sm" onClick={() => openPerfil(chatWith.id)}>{t.profile.nav}</Btn>
                 </div>
@@ -2198,7 +2075,7 @@ export default function PuntoU() {
                         }}>
                           <div style={{ fontSize: 13, color: mine ? "#fff" : T.tx1,
                             lineHeight: 1.5 }}>{m.texto}</div>
-                          <div style={{ fontSize: 9, color: mine ? "rgba(255,255,255,.5)" : T.tx3,
+                          <div style={{ fontSize: 11, color: mine ? "rgba(255,255,255,.5)" : T.tx3,
                             marginTop: 3, textAlign: "right" }}>{ago(m.created_at)}</div>
                         </div>
                       </div>
@@ -2226,13 +2103,14 @@ export default function PuntoU() {
               </div>
             )}
 
+            </div>
             {/* ── Toast ── */}
             {toast && (
               <div style={{
-                position: "absolute", bottom: 82, left: "50%",
+                position: "absolute", maxWidth:"92%", overflowWrap:"anywhere", bottom: 82, left: "50%",
                 background: T.bg2, border: `1px solid ${toastColor}`,
                 borderRadius: 14, padding: "10px 18px", fontSize: 12.5, fontWeight: 600,
-                color: toastColor, whiteSpace: "nowrap",
+                color: toastColor, pointerEvents:"none",
                 animation: "toastIn .3s ease", zIndex: 999,
                 boxShadow: `0 8px 32px rgba(0,0,0,.5), 0 0 20px ${toastColor}22`,
               }}>
@@ -2240,46 +2118,12 @@ export default function PuntoU() {
               </div>
             )}
 
-            <LanguageBar compact />
-
-            {/* ── Navbar ── */}
-            <div style={{ height: 62, background: T.bg2, borderTop: `1px solid ${T.ln}`,
-              display: "flex", alignItems: "center", justifyContent: "space-around",
-              padding: "0 6px calc(6px + env(safe-area-inset-bottom))", flexShrink: 0,
-              minHeight: "calc(62px + env(safe-area-inset-bottom))" }}>
-              {[
-                { id: "mapa",   icon: "🗺️", label: t.map    },
-                { id: "social", icon: "👥", label: t.social.short},
-                { id: "nueva",  icon: "+",  fab: true        },
-                { id: "chat",   icon: "💬", label: t.chat.nav },
-                { id: "perfil", icon: "👤", label: t.profile.nav },
-              ].map(({ id, icon, label, fab }) => (
-                <button key={id} onClick={() => navTo(id)} className="tap" style={{
-                  display: "flex", flexDirection: "column", alignItems: "center", gap: 2,
-                  background: fab ? T.a1 : "transparent", border: "none",
-                  borderRadius: fab ? "50%" : 0, width: fab ? 48 : undefined,
-                  height: fab ? 48 : undefined, minWidth: fab ? 48 : 54,
-                  padding: fab ? 0 : "4px 6px",
-                  boxShadow: fab ? `0 4px 20px ${T.aG}` : "none",
-                  transform: fab ? "translateY(-10px)" : "none",
-                  justifyContent: "center", color: fab ? "#fff" : "inherit",
-                }}>
-                  <span style={{
-                    fontSize: fab ? 30 : 20, lineHeight: 1, display: "flex",
-                    alignItems: "center", justifyContent: "center",
-                    width: fab ? 48 : "auto", height: fab ? 48 : "auto",
-                    fontWeight: fab ? 300 : 400,
-                  }}>{icon}</span>
-                  {!fab && (
-                    <span style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: .3,
-                      color: navTab === id ? T.a1 : T.tx3, textTransform: "uppercase" }}>
-                      {label}
-                    </span>
-                  )}
-                </button>
-              ))}
-            </div>
-
+            <nav className="pu-nav">
+              {[["mapa",t.map], ["feed",lang==="es"?"Misiones":"Missions"], ["social",t.social.short], ["nueva",t.newMissionScreen.title], ["chat",t.chat.nav], ["perfil",t.profile.nav]].map(([id,label]) =>
+                <button key={id} className={id === "nueva" ? "create" : ""} aria-label={label} aria-current={(screen === "feed" ? "feed" : navTab) === id ? "page" : undefined} onClick={() => navTo(id)}>
+                  <Icon name={id} size={id === "nueva" ? 27 : 22}/><span>{label}</span>
+                </button>)}
+            </nav>
           </div>
         )}
       </div>

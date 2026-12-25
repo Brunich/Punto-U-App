@@ -1,84 +1,47 @@
 # Punto U
 
-Proyecto React/Vite de Punto U, preparado para web, Vercel y Android con Capacitor.
+App de favores entre estudiantes de Ciudad Universitaria (UANL): publicas una misión, alguien la acepta, se ponen de acuerdo por chat y quien ayuda gana puntos. Web en React y Vite, con versión de Android por Capacitor.
 
-## Correr local
+- Demo: https://punto-u-app.vercel.app
+- Acceso con correo universitario: https://punto-u-app.vercel.app/acceso
+
+*A favour-swapping app for university students: post a task on the campus map, someone takes it, you chat and they earn points. React, Vite, Supabase and Capacitor. The demo runs without a backend.*
+
+## Correr en local
 
 ```bash
 npm install
-npm run dev
+npm run dev -- --mode demo --port 5261 --strictPort
 ```
+
+La demo no usa base de datos: los cambios se guardan en el navegador y se puede alternar entre dos perfiles, Ana y Luis. Con ella abierta, `node scripts/test-demo.mjs` recorre publicación, chat y cierre en Edge.
+
+Para el acceso por correo, `npm run dev -- --port 5263 --strictPort`.
+
+`npm run build:web` genera las dos cosas: la demo en la raíz y el acceso en `/acceso/`.
 
 ## Supabase
 
-El proyecto está apuntado a:
+Copia `.env.example` a `.env` con la URL y la clave pública del proyecto. Nunca la clave de servicio.
 
-```text
-https://wugsixqhygqvamgywymn.supabase.co
-```
+1. En una instalación nueva, ejecuta `supabase-schema.sql` y luego `supabase-auth.sql`. Si el esquema ya existe, sólo el segundo, y antes una copia: cambia los permisos de las tablas.
+2. Activa Email con confirmación y pon `public.pu_before_signup` en Authentication > Hooks. Sólo entran correos `@uanl.edu.mx`; eso no comprueba que la inscripción siga vigente.
+3. Configura el [envío SMTP](https://supabase.com/docs/guides/auth/auth-smtp) y usa `email-code.html` como plantilla. Tiene que incluir `{{ .Token }}` para que llegue el código.
 
-Para una instalación nueva, coloca la anon key pública en `.env` (no se sube a Git):
-
-```text
-VITE_SUPABASE_ANON_KEY=...
-```
-
-La publicación actual ya tiene las variables configuradas. Para otro proyecto de Vercel, agrega esa misma variable:
-
-```bash
-vercel env add VITE_SUPABASE_ANON_KEY production
-vercel env add VITE_SUPABASE_ANON_KEY development
-```
-
-O usa el script interactivo:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/configure-supabase-key.ps1
-```
-
-El archivo `supabase-schema.sql` es una migración segura: crea lo que falte y agrega columnas nuevas sin borrar datos existentes.
+`scripts/test-auth.sql` es para una base local de pruebas.
 
 ## Android
 
 ```bash
+npm run android:add
 npm run android:sync
 npm run android:apk
-npm run android:open
 ```
 
-Herramientas instaladas en esta PC:
+Necesita `JAVA_HOME` y `ANDROID_HOME`. El APK que sale es de pruebas, sin firma de tienda. Pasos para el celular en `INSTALAR_ANDROID.md`.
 
-```text
-JAVA_HOME=C:\Users\bruni\AndroidDev\jdk
-ANDROID_HOME=C:\Users\bruni\AndroidDev\Sdk
-```
+## Falta
 
-APK debug generado:
+Probar en un Android físico (teclado y gestos) y revisar el acceso con dos cuentas reales antes de abrirlo a más gente.
 
-```text
-android\app\build\outputs\apk\debug\app-debug.apk
-PuntoU-debug.apk
-```
-
-Ese APK sirve para pruebas. Para publicación formal se necesita generar una firma/release.
-
-## Vercel
-
-El proyecto local está enlazado con Vercel:
-
-```text
-prj_ACy00tl02Kq4zdYIzuEokEzA12jJ
-```
-
-La integración de GitHub usa `Brunich/Punto-U-App`, rama `Courses`, con directorio raíz `Punto U`, framework Vite, comando `npm run build` y salida `dist`. Publica desde el clon de ese repositorio:
-
-```bash
-git push origin Courses
-```
-
-## Recuperación del 09-10-2026
-
-- Supabase estaba `INACTIVE`; se solicitó su restauración. Las consultas a usuarios y misiones vuelven a responder HTTP 200 y las cinco tablas conservan datos.
-- Vercel servía 404 tras publicar el repositorio desde su raíz, con archivos esenciales vacíos en `Punto U`. Se publicó la copia local verificada en https://punto-u-app.vercel.app y se corrigió el directorio de compilación.
-- Validación: compilación Vite correcta, web HTTP 200, pantalla de acceso visible y consultas SQL/API correctas. La copia para GitHub también compiló desde una instalación limpia (`npm ci` y `npm run build`).
-- Si Supabase vuelve a pausarse, restaurar el proyecto `wugsixqhygqvamgywymn` desde su panel; no se añadieron tareas de actividad artificial ni se cambiaron planes de pago.
+Mapa: [OpenStreetMap](https://www.openstreetmap.org/copyright).
