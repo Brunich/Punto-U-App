@@ -2,10 +2,10 @@ import React from "react";
 import { useLanguage } from "../i18n/LanguageProvider.jsx";
 
 const T = {
-  bg2: "#101622",
-  ln: "#1C2640",
-  tx2: "#8899BB",
-  a1: "#4F8EF7",
+  bg2: "#fffefa",
+  ln: "#c9d2c4",
+  tx2: "#52675d",
+  a1: "#00654f",
 };
 
 export default function LanguageBar({ compact = false }) {

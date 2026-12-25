@@ -162,45 +162,10 @@ alter table public.mensajes enable row level security;
 alter table public.resenas enable row level security;
 alter table public.u_points_ledger enable row level security;
 
-create or replace view public.perfiles_publicos as
-select
-  id, nombre, avatar, photo_url, matricula_last4, facultad, anio, bio,
+-- No exponer las tablas durante la instalación. Continuar con supabase-auth.sql.
+create or replace view public.perfiles_publicos with (security_invoker=true) as
+select id, nombre, avatar, photo_url, matricula_last4, facultad, anio, bio,
   rating, total_reviews, quests_posted, quests_done, u_points, social_status, created_at
 from public.usuarios;
-
-do $$
-declare
-  p record;
-begin
-  for p in
-    select * from (values
-      ('usuarios', 'usuarios lectura anonima', 'select', 'true', null),
-      ('usuarios', 'usuarios insercion anonima', 'insert', null, 'true'),
-      ('usuarios', 'usuarios actualizacion anonima', 'update', 'true', null),
-      ('misiones', 'misiones lectura anonima', 'select', 'true', null),
-      ('misiones', 'misiones insercion anonima', 'insert', null, 'true'),
-      ('misiones', 'misiones actualizacion anonima', 'update', 'true', null),
-      ('comentarios', 'comentarios lectura anonima', 'select', 'true', null),
-      ('comentarios', 'comentarios insercion anonima', 'insert', null, 'true'),
-      ('mensajes', 'mensajes lectura anonima', 'select', 'true', null),
-      ('mensajes', 'mensajes insercion anonima', 'insert', null, 'true'),
-      ('resenas', 'resenas lectura anonima', 'select', 'true', null),
-      ('resenas', 'resenas insercion anonima', 'insert', null, 'true'),
-      ('u_points_ledger', 'u_points lectura anonima', 'select', 'true', null)
-    ) as x(tabla, nombre, accion, using_expr, check_expr)
-  loop
-    if not exists (
-      select 1 from pg_policies
-      where schemaname = 'public' and tablename = p.tabla and policyname = p.nombre
-    ) then
-      execute format(
-        'create policy %I on public.%I for %s %s %s',
-        p.nombre,
-        p.tabla,
-        p.accion,
-        case when p.using_expr is null then '' else 'using (' || p.using_expr || ')' end,
-        case when p.check_expr is null then '' else 'with check (' || p.check_expr || ')' end
-      );
-    end if;
-  end loop;
-end $$;
+revoke all on public.perfiles_publicos, public.usuarios, public.misiones, public.comentarios,
+  public.mensajes, public.resenas, public.u_points_ledger from public, anon, authenticated;
