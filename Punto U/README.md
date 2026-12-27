@@ -22,6 +22,12 @@ Para el acceso por correo, `npm run dev -- --port 5263 --strictPort`.
 
 `npm run build:web` genera las dos cosas: la demo en la raíz y el acceso en `/acceso/`.
 
+## Icono de inicio
+
+En Chrome para Android, abre la demo o el acceso por correo y elige «Añadir a pantalla de inicio». Cada entrada conserva su ruta gracias a las rutas relativas de `public/punto-u.webmanifest`. Si un acceso anterior mantiene la imagen vieja, retira solo el acceso directo y créalo de nuevo.
+
+El original está en `public/icons/punto-u-v2.svg`. La imagen adaptable de Android conserva el fondo hasta el borde para que el sistema pueda recortarla. Se revisaron los tamaños de ambas entradas y los recortes en navegador. Falta comprobar la instalación en un teléfono físico.
+
 ## Supabase
 
 Copia `.env.example` a `.env` con la URL y la clave pública del proyecto. Nunca la clave de servicio.

@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "Punto U",
+  "short_name": "Punto U",
+  "lang": "es-MX",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#123e36",
+  "theme_color": "#123e36",
+  "icons": [
+    { "src": "icons/punto-u-v2-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any" },
+    { "src": "icons/punto-u-v2-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any" },
+    { "src": "icons/punto-u-v2-maskable.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable" }
+  ]
+}
