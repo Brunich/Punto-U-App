@@ -1,5 +1,7 @@
 # Punto U
 
+[Portafolio de Bruno Salas](https://bruno-portfolio-azure.vercel.app)
+
 App de favores entre estudiantes de Ciudad Universitaria (UANL): publicas una misión, alguien la acepta, se ponen de acuerdo por chat y quien ayuda gana puntos. Web en React y Vite, con versión de Android por Capacitor.
 
 - Demo: https://punto-u-app.vercel.app

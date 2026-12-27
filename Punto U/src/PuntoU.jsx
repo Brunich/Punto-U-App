@@ -5,7 +5,7 @@ import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useLanguage } from "./i18n/LanguageProvider.jsx";
 import { FACULTADES, YEAR_OPTIONS } from "./i18n/translations.js";
 import {api,client,remote as canUseSupabase,subscribe} from "./service.js";
-import EmailEntry from "./EmailEntry.jsx";
+import EmailEntry, {PortfolioLink} from "./EmailEntry.jsx";
 
 const COMPLETION_POINTS = 10;
 
@@ -687,6 +687,7 @@ function DemoEntry({onDone}) {
         <p className="local-note">{es?"Son perfiles ficticios. Tu actividad se guarda solo en este navegador.":"These are fictional profiles. Your activity stays in this browser."}</p>
         {error && <p role="alert">{es?"No se pudo abrir el perfil. Revisa el almacenamiento del navegador.":"Could not open this profile. Check browser storage."}</p>}
       </form>
+      <PortfolioLink/>
     </section>
   </main>;
 }

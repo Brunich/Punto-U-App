@@ -20,6 +20,13 @@ function rememberPending(pending){
   } catch { /* La confirmación sigue disponible en esta pantalla. */ }
 }
 
+export function PortfolioLink() {
+  const {lang}=useLanguage();
+  return <a className="portfolio-link" href="https://bruno-portfolio-azure.vercel.app" target="_blank" rel="noopener noreferrer">
+    {lang==="es"?"Portafolio de Bruno Salas":"Bruno Salas’ portfolio"} <span aria-hidden="true">↗</span>
+  </a>;
+}
+
 export default function EmailEntry({onDone,brand}) {
   const {lang,t,toggleLang,facultyLabel,yearLabel}=useLanguage();
   const es=lang==="es";
@@ -184,6 +191,7 @@ export default function EmailEntry({onDone,brand}) {
         {import.meta.env.BASE_URL==="/acceso/" && (step==="email"||step==="code") &&
           <a className="demo-return" href="/">{es?"Explorar la demo sin cuenta":"Explore the demo without an account"}</a>}
       </form>
+      <PortfolioLink/>
     </section>
   </main>;
 }

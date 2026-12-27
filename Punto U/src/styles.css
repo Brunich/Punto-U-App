@@ -197,6 +197,7 @@ button.lang { width:42px; padding:0 }
 .cover-title span {color:#f77841}
 .imprint,.welcome header {display:flex; justify-content:space-between; align-items:center; gap:12px; font-size:12px; font-weight:700}
 .imprint a {color:inherit;font-size:11px}
+.welcome .portfolio-link {align-self:center; display:inline-flex; align-items:center; gap:5px; min-height:34px; font-size:13px; color:#415d53; text-underline-offset:4px}
 .welcome section {display:flex; flex-direction:column; padding:clamp(26px,4vw,80px); gap:26px}
 .welcome header {color:#52675d}
 .welcome header .wordmark {display:none}
